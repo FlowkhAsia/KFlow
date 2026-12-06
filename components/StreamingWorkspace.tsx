@@ -77,6 +77,57 @@ function getServerWatchlistSnapshot(): string[] {
   return EMPTY_WATCHLIST;
 }
 
+interface FilterSelectOption {
+  value: string;
+  label: string;
+}
+
+interface FilterSelectPillProps {
+  id?: string;
+  ariaLabel?: string;
+  value: string;
+  displayLabel: string;
+  isActive?: boolean;
+  onChange: (value: string) => void;
+  options: FilterSelectOption[];
+}
+
+function FilterSelectPill({
+  id,
+  ariaLabel,
+  value,
+  displayLabel,
+  isActive = false,
+  onChange,
+  options,
+}: FilterSelectPillProps) {
+  return (
+    <div
+      className={`relative inline-flex shrink-0 items-center gap-2 rounded-full py-2 pl-4 pr-3.5 text-[13px] font-medium backdrop-blur-xl ring-1 ring-inset shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition-all focus-within:ring-2 focus-within:ring-white/60 ${
+        isActive
+          ? 'bg-white/[0.15] text-white ring-white/35 hover:bg-white/[0.2]'
+          : 'bg-white/[0.08] text-white/90 ring-white/15 hover:bg-white/[0.14] hover:text-white hover:ring-white/30'
+      }`}
+    >
+      <span className="whitespace-nowrap">{displayLabel}</span>
+      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-white/70" aria-hidden="true" />
+      <select
+        id={id}
+        aria-label={ariaLabel}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
+      >
+        {options.map((opt) => (
+          <option key={opt.value} value={opt.value} className="bg-[#141414] text-white">
+            {opt.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 export default function StreamingWorkspace({ initialData }: StreamingWorkspaceProps) {
   const catalogRef = useRef<HTMLElement | null>(null);
 
@@ -617,125 +668,99 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
             /* Mode B: Filtered Grid (TV Series / Movies / New & Popular / My List) */
             <div className="px-4 sm:px-7 md:px-10 lg:px-12 xl:px-14 2xl:px-16">
               <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-                <div className="flex flex-wrap items-center gap-5">
-                  <h2 className="font-display text-3xl font-bold tracking-tight text-white">
-                    {gridHeading}
-                  </h2>
-
-                  {activeNav !== 'watchlist' && (
-                    <div className="relative inline-flex items-center">
-                      <label htmlFor="catalog-genre-select" className="sr-only">
-                        Genres
-                      </label>
-                      <select
-                        id="catalog-genre-select"
-                        value={activeGenre}
-                        onChange={(e) => handleGenreChange(e.target.value)}
-                        className="appearance-none rounded-full bg-white/12 py-1.5 pl-4 pr-9 text-sm font-medium text-white backdrop-blur-xl ring-1 ring-inset ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition-all hover:bg-white/20 focus:ring-white/45 focus:outline-none"
-                      >
-                        <option value="all" className="bg-[#141414] text-white">
-                          Genres
-                        </option>
-                        {catalog.genres.map((g) => (
-                          <option
-                            key={g.slug}
-                            value={g.slug}
-                            className="bg-[#141414] text-white"
-                          >
-                            {g.name}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown
-                        className="pointer-events-none absolute right-3 h-4 w-4 text-white/85"
-                        aria-hidden="true"
-                      />
-                    </div>
-                  )}
-                </div>
+                <h2 className="font-display text-3xl font-bold tracking-tight text-white">
+                  {gridHeading}
+                </h2>
 
                 {activeNav !== 'watchlist' && (
-                  <div className="flex flex-wrap items-center gap-3">
+                  <div className="ml-auto flex flex-wrap items-center justify-end gap-2.5">
+                    <label htmlFor="catalog-genre-select" className="sr-only">
+                      Genres
+                    </label>
+                    <FilterSelectPill
+                      id="catalog-genre-select"
+                      value={activeGenre}
+                      displayLabel={
+                        catalog.genres.find((g) => g.slug === activeGenre)?.name ?? 'Genres'
+                      }
+                      isActive={activeGenre !== 'all'}
+                      onChange={handleGenreChange}
+                      options={[
+                        { value: 'all', label: 'Genres' },
+                        ...catalog.genres.map((g) => ({ value: g.slug, label: g.name })),
+                      ]}
+                    />
+
                     {studiosList.length > 0 && (
-                      <select
-                        aria-label="Studio"
+                      <FilterSelectPill
+                        ariaLabel="Studio"
                         value={activeStudio}
-                        onChange={(e) => handleStudioChange(e.target.value)}
-                        className="rounded-full bg-white/12 px-4 py-1.5 text-xs font-medium text-white backdrop-blur-xl ring-1 ring-inset ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition-all hover:bg-white/20 focus:ring-white/45 focus:outline-none"
-                      >
-                        <option value="all" className="bg-[#141414] text-white">
-                          All Studios
-                        </option>
-                        {studiosList.map((s) => (
-                          <option
-                            key={s.id}
-                            value={s.slug}
-                            className="bg-[#141414] text-white"
-                          >
-                            {s.name}
-                          </option>
-                        ))}
-                      </select>
+                        displayLabel={
+                          studiosList.find((s) => s.slug === activeStudio)?.name ?? 'All Studios'
+                        }
+                        isActive={activeStudio !== 'all'}
+                        onChange={handleStudioChange}
+                        options={[
+                          { value: 'all', label: 'All Studios' },
+                          ...studiosList.map((s) => ({ value: s.slug, label: s.name })),
+                        ]}
+                      />
                     )}
 
                     {networksList.length > 0 && (
-                      <select
-                        aria-label="Network"
+                      <FilterSelectPill
+                        ariaLabel="Network"
                         value={activeNetwork}
-                        onChange={(e) => handleNetworkChange(e.target.value)}
-                        className="rounded-full bg-white/12 px-4 py-1.5 text-xs font-medium text-white backdrop-blur-xl ring-1 ring-inset ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition-all hover:bg-white/20 focus:ring-white/45 focus:outline-none"
-                      >
-                        <option value="all" className="bg-[#141414] text-white">
-                          All Networks
-                        </option>
-                        {networksList.map((n) => (
-                          <option
-                            key={n.id}
-                            value={n.slug}
-                            className="bg-[#141414] text-white"
-                          >
-                            {n.name}
-                          </option>
-                        ))}
-                      </select>
+                        displayLabel={
+                          networksList.find((n) => n.slug === activeNetwork)?.name ??
+                          'All Networks'
+                        }
+                        isActive={activeNetwork !== 'all'}
+                        onChange={handleNetworkChange}
+                        options={[
+                          { value: 'all', label: 'All Networks' },
+                          ...networksList.map((n) => ({ value: n.slug, label: n.name })),
+                        ]}
+                      />
                     )}
 
-                    <select
-                      aria-label="Streaming Service"
+                    <FilterSelectPill
+                      ariaLabel="Streaming Service"
                       value={activeProvider}
-                      onChange={(e) => handleProviderChange(e.target.value)}
-                      className="rounded-full bg-white/12 px-4 py-1.5 text-xs font-medium text-white backdrop-blur-xl ring-1 ring-inset ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition-all hover:bg-white/20 focus:ring-white/45 focus:outline-none"
-                    >
-                      <option value="all" className="bg-[#141414] text-white">
-                        All Services
-                      </option>
-                      {catalog.availableProviders.map((provider) => (
-                        <option
-                          key={provider}
-                          value={provider.toLowerCase()}
-                          className="bg-[#141414] text-white"
-                        >
-                          {provider}
-                        </option>
-                      ))}
-                    </select>
+                      displayLabel={
+                        catalog.availableProviders.find(
+                          (p) => p.toLowerCase() === activeProvider
+                        ) ?? 'All Services'
+                      }
+                      isActive={activeProvider !== 'all'}
+                      onChange={handleProviderChange}
+                      options={[
+                        { value: 'all', label: 'All Services' },
+                        ...catalog.availableProviders.map((provider) => ({
+                          value: provider.toLowerCase(),
+                          label: provider,
+                        })),
+                      ]}
+                    />
 
-                    <select
-                      aria-label="Sort catalog"
+                    <FilterSelectPill
+                      ariaLabel="Sort catalog"
                       value={sortBy}
-                      onChange={(e) => handleSortChange(e.target.value as SortOption)}
-                      className="rounded-full bg-white/12 px-4 py-1.5 text-xs font-medium text-white backdrop-blur-xl ring-1 ring-inset ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition-all hover:bg-white/20 focus:ring-white/45 focus:outline-none"
-                    >
-                      <option value="POPULARITY" className="bg-[#141414] text-white">
-                        Suggestions For You
-                      </option>
-                      <option value="RATING" className="bg-[#141414] text-white">
-                        Top Rated
-                      </option>
-                      <option value="RELEASE_YEAR" className="bg-[#141414] text-white">
-                        Year Released
-                      </option>
-                    </select>
+                      displayLabel={
+                        sortBy === 'RATING'
+                          ? 'Top Rated'
+                          : sortBy === 'RELEASE_YEAR'
+                            ? 'Year Released'
+                            : 'Suggestions For You'
+                      }
+                      isActive={sortBy !== 'POPULARITY'}
+                      onChange={(value) => handleSortChange(value as SortOption)}
+                      options={[
+                        { value: 'POPULARITY', label: 'Suggestions For You' },
+                        { value: 'RATING', label: 'Top Rated' },
+                        { value: 'RELEASE_YEAR', label: 'Year Released' },
+                      ]}
+                    />
                   </div>
                 )}
               </div>

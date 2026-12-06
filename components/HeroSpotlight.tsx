@@ -88,7 +88,6 @@ export default function HeroSpotlight({
 }: HeroSpotlightProps) {
   const slides = movies.slice(0, 5);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [isHovered, setIsHovered] = useState(false);
   const [expandedSlideId, setExpandedSlideId] = useState<string | null>(null);
   const [failedBackdrops, setFailedBackdrops] = useState<Record<string, boolean>>({});
   const touchStartX = useRef<number | null>(null);
@@ -99,12 +98,12 @@ export default function HeroSpotlight({
   const isOverviewExpanded = Boolean(movie && expandedSlideId === movie.id);
 
   useEffect(() => {
-    if (slideCount <= 1 || isHovered || isPaused || isOverviewExpanded) return;
+    if (slideCount <= 1 || isPaused || isOverviewExpanded) return;
     const timer = window.setInterval(() => {
       setActiveIndex((prev) => (prev + 1) % slideCount);
     }, SLIDE_DURATION_MS);
     return () => window.clearInterval(timer);
-  }, [slideCount, isHovered, isPaused, isOverviewExpanded, safeIndex]);
+  }, [slideCount, isPaused, isOverviewExpanded, safeIndex]);
 
   if (!movie) return null;
 
@@ -136,8 +135,6 @@ export default function HeroSpotlight({
     <section
       aria-label="Featured films and series spotlight slider"
       className="relative w-full overflow-hidden bg-[#141414]"
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
@@ -248,14 +245,41 @@ export default function HeroSpotlight({
                 <span>Play</span>
               </button>
 
+              {/* Mobile Unified Segmented Pill (Info | Watchlist) */}
+              <div className="inline-flex h-10 shrink-0 items-center overflow-hidden rounded-full bg-[#1f1f1f]/75 text-white backdrop-blur-xl ring-1 ring-inset ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] sm:hidden">
+                <button
+                  type="button"
+                  onClick={() => onInspect(movie)}
+                  aria-label="More Info"
+                  className="inline-flex h-full items-center justify-center pl-4 pr-3.5 text-white transition-colors hover:bg-white/12 active:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/80"
+                >
+                  <Info className="h-[18px] w-[18px]" aria-hidden="true" />
+                </button>
+                <span aria-hidden="true" className="h-4 w-px shrink-0 bg-white/25" />
+                <button
+                  type="button"
+                  onClick={() => onToggleWatchlist(movie.id)}
+                  aria-pressed={isInWatchlist}
+                  aria-label={isInWatchlist ? 'Remove from My List' : 'Add to My List'}
+                  className="inline-flex h-full items-center justify-center pl-3.5 pr-4 text-white transition-colors hover:bg-white/12 active:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/80"
+                >
+                  {isInWatchlist ? (
+                    <Check className="h-[18px] w-[18px] text-[#46D369]" aria-hidden="true" />
+                  ) : (
+                    <Bookmark className="h-[18px] w-[18px]" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+
+              {/* Desktop / Tablet Separate Buttons */}
               <button
                 type="button"
                 onClick={() => onInspect(movie)}
                 aria-label="More Info"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/14 text-white backdrop-blur-xl ring-1 ring-inset ring-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-white/24 hover:ring-white/35 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:h-auto sm:w-auto sm:gap-2 sm:px-6 sm:py-3 sm:text-[15px] sm:font-medium"
+                className="hidden sm:inline-flex items-center justify-center gap-2 rounded-full bg-white/14 px-6 py-3 text-[15px] font-medium text-white backdrop-blur-xl ring-1 ring-inset ring-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-white/24 hover:ring-white/35 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
               >
                 <Info className="h-4 w-4" aria-hidden="true" />
-                <span className="hidden sm:inline">More Info</span>
+                <span>More Info</span>
               </button>
 
               <button
@@ -263,12 +287,12 @@ export default function HeroSpotlight({
                 onClick={() => onToggleWatchlist(movie.id)}
                 aria-pressed={isInWatchlist}
                 aria-label={isInWatchlist ? 'Remove from My List' : 'Add to My List'}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/14 text-white backdrop-blur-xl ring-1 ring-inset ring-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-white/24 hover:ring-white/40 hover:scale-105 active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:h-[46px] sm:w-[46px]"
+                className="hidden sm:inline-flex h-[46px] w-[46px] items-center justify-center rounded-full bg-white/14 text-white backdrop-blur-xl ring-1 ring-inset ring-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-white/24 hover:ring-white/40 hover:scale-105 active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               >
                 {isInWatchlist ? (
-                  <Check className="h-4 w-4 text-[#46D369] sm:h-5 sm:w-5" aria-hidden="true" />
+                  <Check className="h-5 w-5 text-[#46D369]" aria-hidden="true" />
                 ) : (
-                  <Bookmark className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
+                  <Bookmark className="h-5 w-5" aria-hidden="true" />
                 )}
               </button>
             </div>
@@ -298,14 +322,14 @@ export default function HeroSpotlight({
                     >
                       {isActive && (
                         <motion.span
-                          key={`progress-${safeIndex}-${isHovered || isPaused || isOverviewExpanded ? 'paused' : 'run'}`}
+                          key={`progress-${safeIndex}-${isPaused || isOverviewExpanded ? 'paused' : 'run'}`}
                           initial={{ scaleX: 0 }}
                           animate={{
-                            scaleX: isHovered || isPaused || isOverviewExpanded ? 0.35 : 1,
+                            scaleX: isPaused || isOverviewExpanded ? 0.35 : 1,
                           }}
                           transition={{
                             duration:
-                              isHovered || isPaused || isOverviewExpanded
+                              isPaused || isOverviewExpanded
                                 ? 0.2
                                 : SLIDE_DURATION_MS / 1000,
                             ease: 'linear',
