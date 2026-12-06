@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { executeGraphQLQuery } from '@/lib/graphql-schema';
 
-const MAX_QUERY_LENGTH = 16000;
+const MAX_QUERY_LENGTH = 24000;
 
 export async function POST(req: NextRequest) {
   try {

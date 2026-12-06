@@ -157,6 +157,12 @@ export const STREAMING_SCHEMA_SDL = /* GraphQL */ `
     invertLogo: Boolean
   }
 
+  type NetworkShowcaseRow {
+    slug: String!
+    name: String!
+    movies: [Movie!]!
+  }
+
   type StreamingPagePayload {
     featured: Movie!
     movies: [Movie!]!
@@ -165,6 +171,7 @@ export const STREAMING_SCHEMA_SDL = /* GraphQL */ `
     availableProviders: [String!]!
     studios: [Studio!]!
     networks: [Network!]!
+    networkRows: [NetworkShowcaseRow!]
     region: String!
     dataSource: String!
     resolvedInMs: Float!
@@ -554,6 +561,115 @@ export const SSR_STREAMING_PAGE_QUERY = /* GraphQL */ `
             slug
           }
           primaryProviders
+        }
+      }
+      networkRows {
+        slug
+        name
+        movies {
+          id
+          tmdbId
+          mediaType
+          seasonsCount
+          episodesCount
+          title
+          tagline
+          overview
+          releaseDate
+          releaseYear
+          runtimeMinutes
+          voteAverage
+          voteCount
+          popularity
+          certification
+          director
+          cinematographer
+          language
+          quality
+          budget
+          collectionName
+          productionCompanies {
+            id
+            name
+            logoUrl
+          }
+          posterUrl
+          cleanPosterUrl
+          backdropUrl
+          logoUrl
+          posterTheme {
+            bgFrom
+            bgTo
+            accent
+            ink
+            motif
+          }
+          genres {
+            id
+            name
+            slug
+          }
+          cast {
+            id
+            name
+            character
+            department
+            profileUrl
+          }
+          watchAvailability {
+            region
+            link
+            flatrate {
+              providerId
+              providerName
+              tier
+              shortCode
+            }
+            rent {
+              providerId
+              providerName
+              tier
+              shortCode
+            }
+            buy {
+              providerId
+              providerName
+              tier
+              shortCode
+            }
+          }
+          videos {
+            id
+            name
+            key
+            site
+            type
+          }
+          similar {
+            id
+            tmdbId
+            mediaType
+            seasonsCount
+            title
+            releaseYear
+            runtimeMinutes
+            voteAverage
+            director
+            posterUrl
+            posterTheme {
+              bgFrom
+              bgTo
+              accent
+              ink
+              motif
+            }
+            genres {
+              id
+              name
+              slug
+            }
+            primaryProviders
+          }
         }
       }
     }

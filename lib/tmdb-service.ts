@@ -7,6 +7,7 @@ import type {
   Movie,
   MovieSummary,
   Network,
+  NetworkShowcaseRow,
   PosterTheme,
   ProductionCompany,
   RegionCode,
@@ -308,6 +309,26 @@ function buildGlobalTmdbWatchAvailability(
   };
 }
 
+type TmdbLogoRaw = NonNullable<NonNullable<TmdbMediaRaw['images']>['logos']>[number];
+
+function pickBestLogoUrl(rawLogos?: TmdbLogoRaw[]): string | null {
+  const logos = (rawLogos ?? []).filter(
+    (l) => !l.file_path.toLowerCase().endsWith('.svg')
+  );
+  const englishLogos = logos.filter((l) => l.iso_639_1 === 'en');
+  const pool = englishLogos.length > 0 ? englishLogos : logos;
+  const bestLogo = [...pool].sort((a, b) => {
+    const aAspect = a.width / Math.max(a.height, 1);
+    const bAspect = b.width / Math.max(b.height, 1);
+    const aWide = aAspect >= 1.2 ? 1 : 0;
+    const bWide = bAspect >= 1.2 ? 1 : 0;
+    if (aWide !== bWide) return bWide - aWide;
+    return b.vote_average - a.vote_average;
+  })[0];
+
+  return bestLogo ? `${TMDB_IMAGE_BASE}/w500${bestLogo.file_path}` : null;
+}
+
 function mapTmdbMedia(
   raw: TmdbMediaRaw,
   mediaType: MediaType,
@@ -399,21 +420,7 @@ function mapTmdbMedia(
     };
   });
 
-  const logos = (raw.images?.logos ?? []).filter(
-    (l) => !l.file_path.toLowerCase().endsWith('.svg')
-  );
-  const englishLogos = logos.filter((l) => l.iso_639_1 === 'en');
-  const pool = englishLogos.length > 0 ? englishLogos : logos;
-  const bestLogo = [...pool].sort((a, b) => {
-    const aAspect = a.width / Math.max(a.height, 1);
-    const bAspect = b.width / Math.max(b.height, 1);
-    const aWide = aAspect >= 1.2 ? 1 : 0;
-    const bWide = bAspect >= 1.2 ? 1 : 0;
-    if (aWide !== bWide) return bWide - aWide;
-    return b.vote_average - a.vote_average;
-  })[0];
-
-  const logoUrl = bestLogo ? `${TMDB_IMAGE_BASE}/w500${bestLogo.file_path}` : null;
+  const logoUrl = pickBestLogoUrl(raw.images?.logos);
 
   const posters = (raw.images?.posters ?? []).filter(
     (p) => !p.file_path.toLowerCase().endsWith('.svg')
@@ -1056,6 +1063,132 @@ async function resolveNetworks(hasAuth: boolean): Promise<Network[]> {
   return networks;
 }
 
+const HOME_NETWORK_SLUGS = [
+  'apple-tv-plus',
+  'hbo',
+  'prime-video',
+  'netflix',
+  'disney-plus',
+  'hulu',
+  'paramount-plus',
+] as const;
+
+const LANDSCAPE_NETWORK_SLUGS = new Set<string>(['hbo', 'netflix', 'hulu']);
+
+const cachedHomeNetworkRows = new Map<
+  RegionCode,
+  { expiresAt: number; rows: NetworkShowcaseRow[] }
+>();
+
+async function resolveHomeNetworkRows(
+  hasAuth: boolean,
+  region: RegionCode,
+  hydratedById: Map<string, Movie>,
+  fallbackPool: Movie[]
+): Promise<NetworkShowcaseRow[]> {
+  if (!hasAuth) {
+    const keywordMap: Record<string, string[]> = {
+      'apple-tv-plus': ['apple tv'],
+      hbo: ['hbo', 'max'],
+      'prime-video': ['prime video', 'amazon'],
+      netflix: ['netflix'],
+      'disney-plus': ['disney'],
+      hulu: ['hulu'],
+      'paramount-plus': ['paramount'],
+    };
+
+    const rows: NetworkShowcaseRow[] = [];
+    for (const slug of HOME_NETWORK_SLUGS) {
+      const config = NETWORK_REGISTRY.find((n) => n.slug === slug);
+      if (!config) continue;
+      const keywords = keywordMap[slug] ?? [config.name.toLowerCase()];
+      const matches = fallbackPool.filter((m) =>
+        m.watchAvailability.flatrate.some((p) => {
+          const lower = p.providerName.toLowerCase();
+          return keywords.some((kw) => lower.includes(kw));
+        })
+      );
+      if (matches.length > 0) {
+        rows.push({
+          slug: config.slug,
+          name: config.name,
+          movies: matches.slice(0, 12),
+        });
+      }
+    }
+    return rows;
+  }
+
+  const now = Date.now();
+  const cached = cachedHomeNetworkRows.get(region);
+  if (cached && cached.expiresAt > now) {
+    return cached.rows.map((row) => ({
+      ...row,
+      movies: row.movies.map((m) => hydratedById.get(m.id) ?? m),
+    }));
+  }
+
+  const resolved = await Promise.all(
+    HOME_NETWORK_SLUGS.map(async (slug): Promise<NetworkShowcaseRow | null> => {
+      const config = NETWORK_REGISTRY.find((n) => n.slug === slug);
+      if (!config) return null;
+      const isLandscape = LANDSCAPE_NETWORK_SLUGS.has(slug);
+
+      const res = await tmdbFetch<{ results: TmdbMediaRaw[] }>('/discover/tv', {
+        with_networks: config.discoverNetworks,
+        without_genres: '10767,10763,10766,10764',
+        'vote_count.gte': '30',
+        sort_by: 'popularity.desc',
+        include_adult: 'false',
+        language: 'en-US',
+        page: '1',
+      });
+
+      const baseItems = (res?.results ?? [])
+        .filter((r) =>
+          isLandscape
+            ? Boolean(r.backdrop_path && (r.poster_path || r.backdrop_path))
+            : Boolean(r.poster_path || r.backdrop_path)
+        )
+        .slice(0, 12)
+        .map((r, idx) => {
+          const id = `tmdb-tv-${r.id}`;
+          return hydratedById.get(id) ?? mapTmdbMedia(r, 'SERIES', region, idx);
+        });
+
+      const items = isLandscape
+        ? await Promise.all(
+            baseItems.map(async (item) => {
+              if (item.logoUrl) return item;
+              const imgs = await tmdbFetch<{ logos?: TmdbLogoRaw[] }>(
+                `/tv/${item.tmdbId}/images`,
+                { include_image_language: 'en,xx,null' }
+              );
+              const logoUrl = pickBestLogoUrl(imgs?.logos);
+              return logoUrl ? { ...item, logoUrl } : item;
+            })
+          )
+        : baseItems;
+
+      if (items.length === 0) return null;
+      return {
+        slug: config.slug,
+        name: config.name,
+        movies: items,
+      };
+    })
+  );
+
+  const rows = resolved.filter((r): r is NetworkShowcaseRow => Boolean(r));
+  if (rows.length > 0) {
+    cachedHomeNetworkRows.set(region, {
+      expiresAt: Date.now() + 15 * 60 * 1000,
+      rows,
+    });
+  }
+  return rows;
+}
+
 export interface CatalogQueryArgs {
   region?: string | null;
   mediaType?: string | null;
@@ -1091,6 +1224,13 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
       : null;
   const searchQuery = args.search?.trim().slice(0, 120) || '';
   const sortBy = (args.sortBy?.toUpperCase() as SortOption) || 'POPULARITY';
+  const isUnfilteredHome =
+    !searchQuery &&
+    !matchedStudio &&
+    !matchedNetwork &&
+    mediaTypeFilter === 'ALL' &&
+    (!genreFilter || genreFilter === 'all') &&
+    (!providerFilter || providerFilter === 'all');
 
   const auth = getTmdbAuth();
   const studiosPromise = resolveStudios(Boolean(auth));
@@ -1274,7 +1414,14 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
           items = [...items].sort((a, b) => b.popularity - a.popularity);
         }
 
-        const [studios, networks] = await Promise.all([studiosPromise, networksPromise]);
+        const hydratedById = new Map(items.map((m) => [m.id, m]));
+        const [studios, networks, networkRows] = await Promise.all([
+          studiosPromise,
+          networksPromise,
+          isUnfilteredHome
+            ? resolveHomeNetworkRows(true, region, hydratedById, items)
+            : Promise.resolve<NetworkShowcaseRow[]>([]),
+        ]);
 
         return {
           featured,
@@ -1284,6 +1431,7 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
           availableProviders: Array.from(providerSet).sort(),
           studios,
           networks,
+          networkRows,
           region,
           dataSource: 'TMDB_LIVE',
           resolvedInMs: Number((performance.now() - start).toFixed(2)),
@@ -1346,7 +1494,14 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
     filtered = [...filtered].sort((a, b) => b.popularity - a.popularity);
   }
 
-  const [studios, networks] = await Promise.all([studiosPromise, networksPromise]);
+  const hydratedById = new Map(allHydrated.map((m) => [m.id, m]));
+  const [studios, networks, networkRows] = await Promise.all([
+    studiosPromise,
+    networksPromise,
+    isUnfilteredHome
+      ? resolveHomeNetworkRows(false, region, hydratedById, allHydrated)
+      : Promise.resolve<NetworkShowcaseRow[]>([]),
+  ]);
 
   return {
     featured: allHydrated[0],
@@ -1356,6 +1511,7 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
     availableProviders: Array.from(providerSet).sort(),
     studios,
     networks,
+    networkRows,
     region,
     dataSource: 'CURATED_NODE_CATALOG',
     resolvedInMs: Number((performance.now() - start).toFixed(2)),

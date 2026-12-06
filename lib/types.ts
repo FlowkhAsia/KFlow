@@ -170,6 +170,12 @@ export interface Network {
   invertLogo?: boolean;
 }
 
+export interface NetworkShowcaseRow {
+  slug: string;
+  name: string;
+  movies: Movie[];
+}
+
 export interface StreamingPagePayload {
   featured: Movie;
   movies: Movie[];
@@ -178,6 +184,7 @@ export interface StreamingPagePayload {
   availableProviders: string[];
   studios: Studio[];
   networks: Network[];
+  networkRows?: NetworkShowcaseRow[];
   region: RegionCode;
   dataSource: 'TMDB_LIVE' | 'CURATED_NODE_CATALOG';
   resolvedInMs: number;

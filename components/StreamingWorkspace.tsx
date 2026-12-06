@@ -35,6 +35,8 @@ interface StreamingWorkspaceProps {
 
 type MediaFilter = 'ALL' | 'MOVIE' | 'SERIES';
 
+const LANDSCAPE_NETWORK_SLUGS = new Set(['hbo', 'netflix', 'hulu']);
+
 const WATCHLIST_STORAGE_KEY = 'kinoframe_watchlist_ids';
 const WATCHLIST_EVENT = 'kinoframe-watchlist-change';
 const EMPTY_WATCHLIST: string[] = [];
@@ -417,55 +419,10 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
         .slice(0, 12),
     [catalog.movies]
   );
-  const topProviderRow = useMemo(() => {
-    const counts = new Map<string, Movie[]>();
-    for (const movie of catalog.movies) {
-      for (const p of movie.watchAvailability.flatrate) {
-        const list = counts.get(p.providerName) ?? [];
-        if (!list.some((m) => m.id === movie.id)) {
-          list.push(movie);
-          counts.set(p.providerName, list);
-        }
-      }
-    }
-    const sorted = Array.from(counts.entries()).sort((a, b) => b[1].length - a[1].length);
-    if (sorted.length === 0 || sorted[0][1].length < 2) return null;
-    return { providerName: sorted[0][0], movies: sorted[0][1] };
-  }, [catalog.movies]);
-
-  const dynamicGenreRows = useMemo(() => {
-    const rows: {
-      title: string;
-      slug: string;
-      movies: Movie[];
-      variant: 'landscape' | 'poster';
-    }[] = [];
-
-    for (const genre of catalog.genres) {
-      if (rows.length >= 3) break;
-      const matching = catalog.movies.filter((m) =>
-        m.genres.some((g) => g.slug === genre.slug)
-      );
-      if (matching.length >= 2) {
-        rows.push({
-          title: genre.name,
-          slug: genre.slug,
-          movies: matching,
-          variant: rows.length % 2 === 0 ? 'landscape' : 'poster',
-        });
-      }
-    }
-
-    if (rows.length === 0 && catalog.movies.length > 0) {
-      rows.push({
-        title: 'Critically Acclaimed',
-        slug: 'all',
-        movies: catalog.movies,
-        variant: 'landscape',
-      });
-    }
-    return rows;
-  }, [catalog.genres, catalog.movies]);
+  const networkShowcaseRows = useMemo(
+    () => catalog.networkRows ?? [],
+    [catalog.networkRows]
+  );
 
   const myListRow = useMemo(
     () => catalog.movies.filter((m) => watchlistSet.has(m.id)),
@@ -640,32 +597,19 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
                 onExploreAll={() => handleSortChange('RELEASE_YEAR')}
               />
 
-              {topProviderRow && (
+              {networkShowcaseRows.map((row) => (
                 <MovieRow
-                  title={`Streaming on ${topProviderRow.providerName}`}
-                  movies={topProviderRow.movies}
-                  variant="poster"
-                  watchlistSet={watchlistSet}
-                  onSelectMovie={(m) => setSelectedMovie(m)}
-                  onPlayMovie={(m) => setPlayingTarget({ movie: m })}
-                  onToggleWatchlist={handleToggleWatchlist}
-                  onExploreAll={() =>
-                    handleProviderChange(topProviderRow.providerName.toLowerCase())
-                  }
-                />
-              )}
-
-              {dynamicGenreRows.map((row) => (
-                <MovieRow
-                  key={row.title}
-                  title={row.title}
+                  key={row.slug}
+                  title={row.name}
                   movies={row.movies}
-                  variant={row.variant}
+                  variant={
+                    LANDSCAPE_NETWORK_SLUGS.has(row.slug) ? 'landscape' : 'poster'
+                  }
                   watchlistSet={watchlistSet}
                   onSelectMovie={(m) => setSelectedMovie(m)}
                   onPlayMovie={(m) => setPlayingTarget({ movie: m })}
                   onToggleWatchlist={handleToggleWatchlist}
-                  onExploreAll={() => handleGenreChange(row.slug)}
+                  onExploreAll={() => handleNetworkChange(row.slug)}
                 />
               ))}
             </div>
