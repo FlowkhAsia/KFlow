@@ -8,7 +8,6 @@ import {
   ChevronRight,
   ChevronsUpDown,
   ExternalLink,
-  Film,
   Globe,
   LayoutGrid,
   MoreHorizontal,
@@ -544,7 +543,7 @@ export default function MovieDetailModal({
                 <button
                   type="button"
                   onClick={() => onWatch(movie)}
-                  className="inline-flex items-center gap-2.5 rounded-full bg-white px-8 py-3.5 text-[15px] font-semibold text-[#111111] shadow-[0_8px_28px_rgba(0,0,0,0.45)] transition-all duration-150 hover:bg-white/90 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap"
+                  className="inline-flex h-12 items-center gap-2.5 rounded-full bg-white px-7 text-[15px] font-semibold text-[#111111] shadow-[0_8px_28px_rgba(0,0,0,0.45)] transition-all duration-150 hover:bg-white/90 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap sm:h-auto sm:px-8 sm:py-3.5"
                 >
                   <Play className="h-4 w-4 fill-current" aria-hidden="true" />
                   <span>{hasTrailer ? 'Play / Trailer' : 'Play'}</span>
@@ -554,17 +553,18 @@ export default function MovieDetailModal({
                   type="button"
                   onClick={() => onToggleWatchlist(movie.id)}
                   aria-pressed={isInWatchlist}
-                  className="inline-flex items-center gap-2 rounded-full bg-white/14 px-6 py-3.5 text-[15px] font-medium text-white backdrop-blur-xl ring-1 ring-inset ring-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-white/24 hover:ring-white/38 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap"
+                  aria-label={isInWatchlist ? 'In My List' : 'Add to My List'}
+                  className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-white/14 text-[15px] font-medium text-white backdrop-blur-xl ring-1 ring-inset ring-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-white/24 hover:ring-white/38 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 sm:h-auto sm:w-auto sm:gap-2 sm:px-6 sm:py-3.5"
                 >
                   {isInWatchlist ? (
                     <>
-                      <Check className="h-4 w-4 text-[#46D369]" aria-hidden="true" />
-                      <span>In My List</span>
+                      <Check className="h-5 w-5 text-[#46D369] sm:h-4 sm:w-4" aria-hidden="true" />
+                      <span className="hidden sm:inline">In My List</span>
                     </>
                   ) : (
                     <>
-                      <Plus className="h-4 w-4" aria-hidden="true" />
-                      <span>Add to My List</span>
+                      <Plus className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden="true" />
+                      <span className="hidden sm:inline">Add to My List</span>
                     </>
                   )}
                 </button>
@@ -1082,40 +1082,6 @@ export default function MovieDetailModal({
             })}
           </DetailScrollRow>
         )}
-
-        {/* About Technical Specs Footer */}
-        <section>
-          <div className="flex items-center gap-2 text-white">
-            <Film className="h-4 w-4 text-[#8E8E93]" aria-hidden="true" />
-            <h2 className="font-display text-lg font-semibold">About</h2>
-          </div>
-          <div className="mt-5 grid gap-6 text-xs sm:grid-cols-2 md:grid-cols-4">
-            <div>
-              <p className="text-[#8E8E93]">Released</p>
-              <p className="mt-1 font-mono-tabular text-sm font-medium text-white">
-                {movie.releaseDate}
-              </p>
-            </div>
-            <div>
-              <p className="text-[#8E8E93]">{isSeries ? 'Seasons' : 'Runtime'}</p>
-              <p className="mt-1 font-mono-tabular text-sm font-medium text-white">
-                {durationDisplay}
-              </p>
-            </div>
-            <div>
-              <p className="text-[#8E8E93]">Original Language</p>
-              <p className="mt-1 font-mono-tabular text-sm font-medium text-white">
-                {movie.language}
-              </p>
-            </div>
-            <div>
-              <p className="text-[#8E8E93]">Audience Rating</p>
-              <p className="mt-1 font-mono-tabular text-sm font-medium text-white">
-                {movie.voteAverage.toFixed(1)} / 10 ({movie.voteCount.toLocaleString()} votes)
-              </p>
-            </div>
-          </div>
-        </section>
       </div>
     </motion.div>
   );
