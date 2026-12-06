@@ -24,6 +24,78 @@ function formatRuntime(mins: number): string {
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
+function computeTwoLineClampText(
+  el: HTMLParagraphElement,
+  fullText: string
+): string | null {
+  const width = el.getBoundingClientRect().width;
+  if (width <= 0) return null;
+
+  const computed = window.getComputedStyle(el);
+  const fontSize = parseFloat(computed.fontSize) || 14;
+  const lineHeight = parseFloat(computed.lineHeight) || fontSize * 1.625;
+  const maxTwoLinesHeight = lineHeight * 2 + 4;
+
+  const probe = document.createElement('p');
+  probe.style.position = 'fixed';
+  probe.style.top = '-9999px';
+  probe.style.left = '-9999px';
+  probe.style.visibility = 'hidden';
+  probe.style.pointerEvents = 'none';
+  probe.style.margin = '0';
+  probe.style.padding = '0';
+  probe.style.boxSizing = computed.boxSizing;
+  probe.style.width = `${width}px`;
+  probe.style.fontFamily = computed.fontFamily;
+  probe.style.fontSize = computed.fontSize;
+  probe.style.fontWeight = computed.fontWeight;
+  probe.style.lineHeight = computed.lineHeight;
+  probe.style.letterSpacing = computed.letterSpacing;
+  probe.style.textAlign = computed.textAlign;
+  probe.style.wordBreak = computed.wordBreak;
+
+  const suffix = document.createElement('span');
+  suffix.style.whiteSpace = 'nowrap';
+  suffix.appendChild(document.createTextNode('\u2026 '));
+  const moreSpan = document.createElement('span');
+  moreSpan.style.fontWeight = '600';
+  moreSpan.textContent = 'More';
+  suffix.appendChild(moreSpan);
+
+  document.body.appendChild(probe);
+
+  try {
+    probe.textContent = fullText;
+    if (probe.scrollHeight <= maxTwoLinesHeight) {
+      return null;
+    }
+
+    const words = fullText.trim().split(/\s+/);
+    let low = 1;
+    let high = words.length;
+    let best = '';
+
+    while (low <= high) {
+      const mid = Math.floor((low + high) / 2);
+      const candidate = words.slice(0, mid).join(' ');
+      probe.textContent = candidate;
+      probe.appendChild(suffix);
+
+      if (probe.scrollHeight <= maxTwoLinesHeight) {
+        best = candidate;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+
+    const cleaned = best.replace(/[,:;.\-–—]+$/, '').trim();
+    return cleaned || words[0] || '';
+  } finally {
+    document.body.removeChild(probe);
+  }
+}
+
 function HeroOverview({
   overview,
   expanded,
@@ -33,7 +105,10 @@ function HeroOverview({
   expanded: boolean;
   onToggle: () => void;
 }) {
-  const [hasOverflow, setHasOverflow] = useState(false);
+  const [clampResult, setClampResult] = useState<{
+    source: string;
+    clamped: string | null;
+  } | null>(null);
   const textRef = useRef<HTMLParagraphElement | null>(null);
 
   useEffect(() => {
@@ -41,7 +116,9 @@ function HeroOverview({
     if (!el || expanded) return;
 
     const measure = () => {
-      setHasOverflow(el.scrollHeight > el.clientHeight + 1);
+      if (el.getBoundingClientRect().width <= 0) return;
+      const clamped = computeTwoLineClampText(el, overview);
+      setClampResult({ source: overview, clamped });
     };
 
     const frame = window.requestAnimationFrame(measure);
@@ -54,26 +131,50 @@ function HeroOverview({
     };
   }, [overview, expanded]);
 
+  const isMeasured = clampResult?.source === overview;
+  const clampedText = isMeasured ? clampResult.clamped : null;
+
   return (
-    <div className="mt-3 hidden max-w-xl sm:block">
+    <div className="mt-3 hidden w-full max-w-xl sm:block">
       <p
         ref={textRef}
         className={`text-sm leading-relaxed text-[#E5E5E5] md:text-base ${
-          expanded ? '' : 'line-clamp-2'
+          !expanded && !isMeasured ? 'line-clamp-2' : ''
         }`}
       >
-        {overview}
+        {expanded ? (
+          <>
+            {overview}{' '}
+            <button
+              type="button"
+              onClick={onToggle}
+              aria-expanded={true}
+              className="inline font-semibold text-white underline-offset-4 transition-colors hover:text-white/80 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+            >
+              Less
+            </button>
+          </>
+        ) : clampedText ? (
+          <>
+            {clampedText}
+            <span className="whitespace-nowrap">
+              <span aria-hidden="true" className="text-white/75">
+                &hellip;{' '}
+              </span>
+              <button
+                type="button"
+                onClick={onToggle}
+                aria-expanded={false}
+                className="inline font-semibold text-white transition-colors hover:text-white/80 hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+              >
+                More
+              </button>
+            </span>
+          </>
+        ) : (
+          overview
+        )}
       </p>
-      {(hasOverflow || expanded) && (
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-expanded={expanded}
-          className="mt-1 inline-flex items-center text-xs font-semibold text-white/90 underline-offset-4 transition-colors hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 md:text-sm"
-        >
-          {expanded ? 'Show less' : 'See more'}
-        </button>
-      )}
     </div>
   );
 }
