@@ -44,7 +44,40 @@ const TMDB_CACHE_MAX_ENTRIES = 250;
 const tmdbResponseCache = new Map<string, { expiresAt: number; data: unknown }>();
 const inflightTmdbRequests = new Map<string, Promise<unknown>>();
 
-async function tmdbFetch<T>(path: string, params: Record<string, string> = {}): Promise<T | null> {
+interface SubrequestBudget {
+  used: number;
+  limit: number;
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+
+  const runners = Array.from(
+    { length: Math.min(Math.max(1, limit), items.length) },
+    async () => {
+      while (nextIndex < items.length) {
+        const current = nextIndex;
+        nextIndex += 1;
+        results[current] = await worker(items[current], current);
+      }
+    }
+  );
+
+  await Promise.all(runners);
+  return results;
+}
+
+async function tmdbFetch<T>(
+  path: string,
+  params: Record<string, string> = {},
+  budget?: SubrequestBudget
+): Promise<T | null> {
   const auth = getTmdbAuth();
   if (!auth) return null;
 
@@ -65,6 +98,13 @@ async function tmdbFetch<T>(path: string, params: Record<string, string> = {}): 
     return (await inflight) as T | null;
   }
 
+  if (budget) {
+    if (budget.used >= budget.limit) {
+      return null;
+    }
+    budget.used += 1;
+  }
+
   if (auth.queryParam) {
     url.searchParams.set('api_key', auth.queryParam);
   }
@@ -76,7 +116,7 @@ async function tmdbFetch<T>(path: string, params: Record<string, string> = {}): 
           Accept: 'application/json',
           ...(auth.header ? { Authorization: auth.header } : {}),
         },
-        signal: AbortSignal.timeout(4500),
+        signal: AbortSignal.timeout(6000),
         next: { revalidate: 300 },
       });
       if (!res.ok) return null;
@@ -722,7 +762,7 @@ const STUDIO_REGISTRY: StudioConfig[] = [
     discoverCompanies: '420',
     accentColor: '#E23636',
     invertLogo: false,
-    fallbackLogoPath: '/hUzeosd33nzE5MCNsZxCGEKTXaQ.png',
+    fallbackLogoPath: '/mIkZDuulwMPzESbzF9lg3rD8CcO.png',
   },
   {
     id: 128064,
@@ -731,7 +771,7 @@ const STUDIO_REGISTRY: StudioConfig[] = [
     discoverCompanies: '128064|9993|429',
     accentColor: '#0476F2',
     invertLogo: true,
-    fallbackLogoPath: '/13F3JbGGqFAc2t8v60f4hJ1Q03A.png',
+    fallbackLogoPath: '/13F3Jf7EFAcREU0xzZqJnVnyGXu.png',
   },
   {
     id: 3,
@@ -767,7 +807,7 @@ const STUDIO_REGISTRY: StudioConfig[] = [
     discoverCompanies: '41077',
     accentColor: '#E4E4E7',
     invertLogo: true,
-    fallbackLogoPath: '/1T6V3rP2i4lC16H1g0m3R2vX0m8.png',
+    fallbackLogoPath: '/1ZXsGaFPgrgS6ZZGS37AqD5uU12.png',
   },
   {
     id: 33,
@@ -785,7 +825,7 @@ const STUDIO_REGISTRY: StudioConfig[] = [
     discoverCompanies: '4',
     accentColor: '#0EA5E9',
     invertLogo: true,
-    fallbackLogoPath: '/gz66EfNoYPqHTYI4q9UEN4CbHRc.png',
+    fallbackLogoPath: '/jay6WcMgagAklUt7i9Euwj1pzTF.png',
   },
   {
     id: 1,
@@ -794,7 +834,7 @@ const STUDIO_REGISTRY: StudioConfig[] = [
     discoverCompanies: '1',
     accentColor: '#FBBF24',
     invertLogo: true,
-    fallbackLogoPath: '/o86DbpburjxrqAzEDhXZcyE8pDb.png',
+    fallbackLogoPath: '/tlVSws0RvvtPBwViUyOFAO0vcQS.png',
   },
   {
     id: 34,
@@ -803,7 +843,7 @@ const STUDIO_REGISTRY: StudioConfig[] = [
     discoverCompanies: '34|5',
     accentColor: '#A1A1AA',
     invertLogo: true,
-    fallbackLogoPath: '/GagSvqWlyPdkFHMfQ3pNq6ix9P.png',
+    fallbackLogoPath: '/xAb1o9HrSvKBo9mnXC8fJKDNu00.png',
   },
   {
     id: 521,
@@ -812,7 +852,7 @@ const STUDIO_REGISTRY: StudioConfig[] = [
     discoverCompanies: '521|27',
     accentColor: '#38BDF8',
     invertLogo: true,
-    fallbackLogoPath: '/kP7t6RwGz2AvvTkvnI1uteEwHet.png',
+    fallbackLogoPath: '/3BPX5VGBov8SDqTV7wC1L1xShAS.png',
   },
   {
     id: 10342,
@@ -821,74 +861,19 @@ const STUDIO_REGISTRY: StudioConfig[] = [
     discoverCompanies: '10342',
     accentColor: '#2DD4BF',
     invertLogo: true,
-    fallbackLogoPath: '/eE4t4d4m5rA3Y5mN8hV9sR3F5n.png',
+    fallbackLogoPath: '/uFuxPEZRUcBTEiYIxjHJq62Vr77.png',
   },
 ];
 
-interface TmdbCompanyRaw {
-  id: number;
-  name?: string;
-  logo_path?: string | null;
-}
-
-interface TmdbCompanyImagesRaw {
-  logos?: {
-    file_path: string;
-    file_type?: string;
-    width: number;
-    height: number;
-  }[];
-}
-
-let cachedStudiosPayload: { expiresAt: number; studios: Studio[] } | null = null;
-
-async function resolveStudios(hasAuth: boolean): Promise<Studio[]> {
-  const now = Date.now();
-  if (cachedStudiosPayload && cachedStudiosPayload.expiresAt > now) {
-    return cachedStudiosPayload.studios;
-  }
-
-  if (!hasAuth) {
-    return STUDIO_REGISTRY.map((s) => ({
-      id: s.id,
-      slug: s.slug,
-      name: s.name,
-      logoUrl: `${TMDB_IMAGE_BASE}/w500${s.fallbackLogoPath}`,
-      accentColor: s.accentColor,
-      invertLogo: s.invertLogo ?? false,
-    }));
-  }
-
-  const studios = await Promise.all(
-    STUDIO_REGISTRY.map(async (s): Promise<Studio> => {
-      const company = await tmdbFetch<TmdbCompanyRaw>(`/company/${s.id}`);
-      let logoPath = company?.logo_path ?? null;
-
-      if (!logoPath || logoPath.toLowerCase().endsWith('.svg')) {
-        const imgs = await tmdbFetch<TmdbCompanyImagesRaw>(`/company/${s.id}/images`);
-        const pngLogo = imgs?.logos?.find((l) => !l.file_path.toLowerCase().endsWith('.svg'));
-        if (pngLogo) {
-          logoPath = pngLogo.file_path;
-        }
-      }
-
-      const finalPath = logoPath || s.fallbackLogoPath;
-      return {
-        id: s.id,
-        slug: s.slug,
-        name: s.name,
-        logoUrl: finalPath ? `${TMDB_IMAGE_BASE}/w500${finalPath}` : null,
-        accentColor: s.accentColor,
-        invertLogo: s.invertLogo ?? false,
-      };
-    })
-  );
-
-  cachedStudiosPayload = {
-    expiresAt: Date.now() + 30 * 60 * 1000,
-    studios,
-  };
-  return studios;
+async function resolveStudios(): Promise<Studio[]> {
+  return STUDIO_REGISTRY.map((s) => ({
+    id: s.id,
+    slug: s.slug,
+    name: s.name,
+    logoUrl: `${TMDB_IMAGE_BASE}/w500${s.fallbackLogoPath}`,
+    accentColor: s.accentColor,
+    invertLogo: s.invertLogo ?? false,
+  }));
 }
 
 interface NetworkConfig {
@@ -918,7 +903,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     discoverNetworks: '2552',
     accentColor: '#F5F5F7',
     invertLogo: true,
-    fallbackLogoPath: '/4KAy34EHvRM25Ih8wb82AuGU7zJ.png',
+    fallbackLogoPath: '/bngHRFi794mnMq34gfVcm9nDxN1.png',
   },
   {
     id: 49,
@@ -936,7 +921,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     discoverNetworks: '2739',
     accentColor: '#1D4ED8',
     invertLogo: true,
-    fallbackLogoPath: '/uzKjVDmQ1WRMvGBb7UNRE0wTn1H.png',
+    fallbackLogoPath: '/1edZOYAfoyZyZ3rklNSiUpXX30Q.png',
   },
   {
     id: 1024,
@@ -945,7 +930,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     discoverNetworks: '1024',
     accentColor: '#00A8E1',
     invertLogo: false,
-    fallbackLogoPath: '/ifhbNuuVnlwYy5oXA5VIb2YR8AZ.png',
+    fallbackLogoPath: '/w7HfLNm9CWwRmAMU58udl2L7We7.png',
   },
   {
     id: 453,
@@ -972,7 +957,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     discoverNetworks: '3353',
     accentColor: '#FACC15',
     invertLogo: true,
-    fallbackLogoPath: '/gIAcGTjYYr04UZ5J4N3h6lQ2oD3.png',
+    fallbackLogoPath: '/gIAcGTjKKr0KOHL5s4O36roJ8p7.png',
   },
   {
     id: 88,
@@ -981,7 +966,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     discoverNetworks: '88',
     accentColor: '#E4E4E7',
     invertLogo: true,
-    fallbackLogoPath: '/aexGjtcs42qZStudents7c1n.png',
+    fallbackLogoPath: '/aexGjtcs42DgRtZh7zOxayiry4J.png',
   },
   {
     id: 174,
@@ -990,7 +975,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     discoverNetworks: '174',
     accentColor: '#F59E0B',
     invertLogo: true,
-    fallbackLogoPath: '/pmvRmATOCaDykE6JrV3FRBxHl2P.png',
+    fallbackLogoPath: '/pmvRmATOCaDykE6JrVoeYxlFHw3.png',
   },
   {
     id: 67,
@@ -999,7 +984,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     discoverNetworks: '67',
     accentColor: '#EF4444',
     invertLogo: false,
-    fallbackLogoPath: '/Allse9kbjiP6ExaQrnSpIhkurEi.png',
+    fallbackLogoPath: '/257LvQnSLHJAWf6rtJjJbxRkJhL.png',
   },
   {
     id: 1112,
@@ -1008,59 +993,19 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     discoverNetworks: '1112',
     accentColor: '#F47521',
     invertLogo: false,
-    fallbackLogoPath: '/81QfW3lH6Q3Q2T0uI3hV3J7K2iL.png',
+    fallbackLogoPath: '/qqyXcZlJQKlRmAD1TCKV7mGLQlt.png',
   },
 ];
 
-let cachedNetworksPayload: { expiresAt: number; networks: Network[] } | null = null;
-
-async function resolveNetworks(hasAuth: boolean): Promise<Network[]> {
-  const now = Date.now();
-  if (cachedNetworksPayload && cachedNetworksPayload.expiresAt > now) {
-    return cachedNetworksPayload.networks;
-  }
-
-  if (!hasAuth) {
-    return NETWORK_REGISTRY.map((n) => ({
-      id: n.id,
-      slug: n.slug,
-      name: n.name,
-      logoUrl: `${TMDB_IMAGE_BASE}/w500${n.fallbackLogoPath}`,
-      accentColor: n.accentColor,
-      invertLogo: n.invertLogo ?? false,
-    }));
-  }
-
-  const networks = await Promise.all(
-    NETWORK_REGISTRY.map(async (n): Promise<Network> => {
-      const networkRaw = await tmdbFetch<TmdbCompanyRaw>(`/network/${n.id}`);
-      let logoPath = networkRaw?.logo_path ?? null;
-
-      if (!logoPath || logoPath.toLowerCase().endsWith('.svg')) {
-        const imgs = await tmdbFetch<TmdbCompanyImagesRaw>(`/network/${n.id}/images`);
-        const pngLogo = imgs?.logos?.find((l) => !l.file_path.toLowerCase().endsWith('.svg'));
-        if (pngLogo) {
-          logoPath = pngLogo.file_path;
-        }
-      }
-
-      const finalPath = logoPath || n.fallbackLogoPath;
-      return {
-        id: n.id,
-        slug: n.slug,
-        name: n.name,
-        logoUrl: finalPath ? `${TMDB_IMAGE_BASE}/w500${finalPath}` : null,
-        accentColor: n.accentColor,
-        invertLogo: n.invertLogo ?? false,
-      };
-    })
-  );
-
-  cachedNetworksPayload = {
-    expiresAt: Date.now() + 30 * 60 * 1000,
-    networks,
-  };
-  return networks;
+async function resolveNetworks(): Promise<Network[]> {
+  return NETWORK_REGISTRY.map((n) => ({
+    id: n.id,
+    slug: n.slug,
+    name: n.name,
+    logoUrl: `${TMDB_IMAGE_BASE}/w500${n.fallbackLogoPath}`,
+    accentColor: n.accentColor,
+    invertLogo: n.invertLogo ?? false,
+  }));
 }
 
 const HOME_NETWORK_SLUGS = [
@@ -1084,7 +1029,8 @@ async function resolveHomeNetworkRows(
   hasAuth: boolean,
   region: RegionCode,
   hydratedById: Map<string, Movie>,
-  fallbackPool: Movie[]
+  fallbackPool: Movie[],
+  budget?: SubrequestBudget
 ): Promise<NetworkShowcaseRow[]> {
   if (!hasAuth) {
     const keywordMap: Record<string, string[]> = {
@@ -1128,23 +1074,30 @@ async function resolveHomeNetworkRows(
     }));
   }
 
-  const resolved = await Promise.all(
-    HOME_NETWORK_SLUGS.map(async (slug): Promise<NetworkShowcaseRow | null> => {
+  // Phase 1: Fetch all 7 network discover lists first (at concurrency <= 5) so every row is guaranteed to appear
+  const discoveredRows = await mapWithConcurrency(
+    HOME_NETWORK_SLUGS,
+    5,
+    async (slug): Promise<NetworkShowcaseRow | null> => {
       const config = NETWORK_REGISTRY.find((n) => n.slug === slug);
       if (!config) return null;
       const isLandscape = LANDSCAPE_NETWORK_SLUGS.has(slug);
 
-      const res = await tmdbFetch<{ results: TmdbMediaRaw[] }>('/discover/tv', {
-        with_networks: config.discoverNetworks,
-        without_genres: '10767,10763,10766,10764',
-        'vote_count.gte': '30',
-        sort_by: 'popularity.desc',
-        include_adult: 'false',
-        language: 'en-US',
-        page: '1',
-      });
+      const res = await tmdbFetch<{ results: TmdbMediaRaw[] }>(
+        '/discover/tv',
+        {
+          with_networks: config.discoverNetworks,
+          without_genres: '10767,10763,10766,10764',
+          'vote_count.gte': '30',
+          sort_by: 'popularity.desc',
+          include_adult: 'false',
+          language: 'en-US',
+          page: '1',
+        },
+        budget
+      );
 
-      const baseItems = (res?.results ?? [])
+      const items = (res?.results ?? [])
         .filter((r) =>
           isLandscape
             ? Boolean(r.backdrop_path && (r.poster_path || r.backdrop_path))
@@ -1156,30 +1109,57 @@ async function resolveHomeNetworkRows(
           return hydratedById.get(id) ?? mapTmdbMedia(r, 'SERIES', region, idx);
         });
 
-      const items = isLandscape
-        ? await Promise.all(
-            baseItems.map(async (item) => {
-              if (item.logoUrl) return item;
-              const imgs = await tmdbFetch<{ logos?: TmdbLogoRaw[] }>(
-                `/tv/${item.tmdbId}/images`,
-                { include_image_language: 'en,xx,null' }
-              );
-              const logoUrl = pickBestLogoUrl(imgs?.logos);
-              return logoUrl ? { ...item, logoUrl } : item;
-            })
-          )
-        : baseItems;
-
       if (items.length === 0) return null;
       return {
         slug: config.slug,
         name: config.name,
         movies: items,
       };
-    })
+    }
   );
 
-  const rows = resolved.filter((r): r is NetworkShowcaseRow => Boolean(r));
+  const rows = discoveredRows.filter((r): r is NetworkShowcaseRow => Boolean(r));
+
+  // Phase 2: Round-robin title-logo enrichment for landscape network rows within remaining subrequest budget
+  const landscapeRows = rows.filter((r) => LANDSCAPE_NETWORK_SLUGS.has(r.slug));
+  const logoFetchTargets: { rowIdx: number; itemIdx: number; tmdbId: number }[] = [];
+  const maxItems = Math.max(0, ...landscapeRows.map((r) => r.movies.length));
+  for (let itemIdx = 0; itemIdx < maxItems; itemIdx++) {
+    for (let rowIdx = 0; rowIdx < landscapeRows.length; rowIdx++) {
+      const item = landscapeRows[rowIdx]?.movies[itemIdx];
+      if (item && !item.logoUrl) {
+        logoFetchTargets.push({ rowIdx, itemIdx, tmdbId: item.tmdbId });
+      }
+    }
+  }
+
+  if (logoFetchTargets.length > 0 && (!budget || budget.used < budget.limit)) {
+    const remainingBudget = budget ? Math.max(0, budget.limit - budget.used) : logoFetchTargets.length;
+    const targetsInBudget = logoFetchTargets.slice(0, remainingBudget);
+
+    const logoResults = await mapWithConcurrency(targetsInBudget, 5, async (target) => {
+      const imgs = await tmdbFetch<{ logos?: TmdbLogoRaw[] }>(
+        `/tv/${target.tmdbId}/images`,
+        { include_image_language: 'en,xx,null' },
+        budget
+      );
+      return {
+        ...target,
+        logoUrl: pickBestLogoUrl(imgs?.logos),
+      };
+    });
+
+    for (const res of logoResults) {
+      if (res.logoUrl) {
+        const targetRow = landscapeRows[res.rowIdx];
+        const targetMovie = targetRow?.movies[res.itemIdx];
+        if (targetMovie) {
+          targetRow.movies[res.itemIdx] = { ...targetMovie, logoUrl: res.logoUrl };
+        }
+      }
+    }
+  }
+
   if (rows.length > 0) {
     cachedHomeNetworkRows.set(region, {
       expiresAt: Date.now() + 15 * 60 * 1000,
@@ -1233,18 +1213,23 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
     (!providerFilter || providerFilter === 'all');
 
   const auth = getTmdbAuth();
-  const studiosPromise = resolveStudios(Boolean(auth));
-  const networksPromise = resolveNetworks(Boolean(auth));
+  const budget: SubrequestBudget = { used: 0, limit: 44 };
+  const studiosPromise = resolveStudios();
+  const networksPromise = resolveNetworks();
   if (auth) {
     const candidates: { id: number; mediaType: MediaType }[] = [];
 
     if (searchQuery) {
-      const searchRes = await tmdbFetch<{ results: TmdbMediaRaw[] }>('/search/multi', {
-        query: searchQuery,
-        include_adult: 'false',
-        language: 'en-US',
-        page: '1',
-      });
+      const searchRes = await tmdbFetch<{ results: TmdbMediaRaw[] }>(
+        '/search/multi',
+        {
+          query: searchQuery,
+          include_adult: 'false',
+          language: 'en-US',
+          page: '1',
+        },
+        budget
+      );
       for (const r of searchRes?.results ?? []) {
         if (r.media_type === 'movie' || r.media_type === 'tv') {
           candidates.push({
@@ -1256,20 +1241,28 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
       }
     } else if (matchedStudio) {
       const [studioMovies, studioTv] = await Promise.all([
-        tmdbFetch<{ results: TmdbMediaRaw[] }>('/discover/movie', {
-          with_companies: matchedStudio.discoverCompanies,
-          sort_by: 'popularity.desc',
-          include_adult: 'false',
-          language: 'en-US',
-          page: '1',
-        }),
-        tmdbFetch<{ results: TmdbMediaRaw[] }>('/discover/tv', {
-          with_companies: matchedStudio.discoverCompanies,
-          sort_by: 'popularity.desc',
-          include_adult: 'false',
-          language: 'en-US',
-          page: '1',
-        }),
+        tmdbFetch<{ results: TmdbMediaRaw[] }>(
+          '/discover/movie',
+          {
+            with_companies: matchedStudio.discoverCompanies,
+            sort_by: 'popularity.desc',
+            include_adult: 'false',
+            language: 'en-US',
+            page: '1',
+          },
+          budget
+        ),
+        tmdbFetch<{ results: TmdbMediaRaw[] }>(
+          '/discover/tv',
+          {
+            with_companies: matchedStudio.discoverCompanies,
+            sort_by: 'popularity.desc',
+            include_adult: 'false',
+            language: 'en-US',
+            page: '1',
+          },
+          budget
+        ),
       ]);
 
       const mList = studioMovies?.results ?? [];
@@ -1284,35 +1277,50 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
         }
       }
     } else if (matchedNetwork) {
-      const networkTv = await tmdbFetch<{ results: TmdbMediaRaw[] }>('/discover/tv', {
-        with_networks: matchedNetwork.discoverNetworks,
-        sort_by: 'popularity.desc',
-        include_adult: 'false',
-        language: 'en-US',
-        page: '1',
-      });
+      const networkTv = await tmdbFetch<{ results: TmdbMediaRaw[] }>(
+        '/discover/tv',
+        {
+          with_networks: matchedNetwork.discoverNetworks,
+          sort_by: 'popularity.desc',
+          include_adult: 'false',
+          language: 'en-US',
+          page: '1',
+        },
+        budget
+      );
 
       for (const item of networkTv?.results ?? []) {
         candidates.push({ id: item.id, mediaType: 'SERIES' });
         if (candidates.length >= 20) break;
       }
     } else {
-      const [
-        trendingMovies,
-        nowPlayingMovies,
-        trendingTv,
-        topRatedTv,
-      ] = await Promise.all([
-        tmdbFetch<{ results: TmdbMediaRaw[] }>('/trending/movie/week', { language: 'en-US' }),
-        tmdbFetch<{ results: TmdbMediaRaw[] }>('/movie/now_playing', {
-          language: 'en-US',
-          page: '1',
-        }),
-        tmdbFetch<{ results: TmdbMediaRaw[] }>('/trending/tv/week', { language: 'en-US' }),
-        tmdbFetch<{ results: TmdbMediaRaw[] }>('/tv/top_rated', {
-          language: 'en-US',
-          page: '1',
-        }),
+      const [trendingMovies, nowPlayingMovies, trendingTv, topRatedTv] = await Promise.all([
+        tmdbFetch<{ results: TmdbMediaRaw[] }>(
+          '/trending/movie/week',
+          { language: 'en-US' },
+          budget
+        ),
+        tmdbFetch<{ results: TmdbMediaRaw[] }>(
+          '/movie/now_playing',
+          {
+            language: 'en-US',
+            page: '1',
+          },
+          budget
+        ),
+        tmdbFetch<{ results: TmdbMediaRaw[] }>(
+          '/trending/tv/week',
+          { language: 'en-US' },
+          budget
+        ),
+        tmdbFetch<{ results: TmdbMediaRaw[] }>(
+          '/tv/top_rated',
+          {
+            language: 'en-US',
+            page: '1',
+          },
+          budget
+        ),
       ]);
 
       const moviePool = [
@@ -1342,32 +1350,34 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
         }
       }
 
-      // Interleave trending Movies and Series so both Top 10 rows always have 10+ items
+      // Interleave 10 Movies + 10 Series (20 candidates total) to preserve subrequest headroom for Cloudflare Workers
       const maxLen = Math.max(dedupedMovies.length, dedupedTv.length);
       for (let i = 0; i < maxLen; i++) {
-        if (dedupedMovies[i] && candidates.length < 24) {
+        if (dedupedMovies[i] && candidates.length < 20) {
           candidates.push({ id: dedupedMovies[i], mediaType: 'MOVIE' });
         }
-        if (dedupedTv[i] && candidates.length < 24) {
+        if (dedupedTv[i] && candidates.length < 20) {
           candidates.push({ id: dedupedTv[i], mediaType: 'SERIES' });
         }
       }
     }
 
     if (candidates.length > 0) {
-      const detailedRaw = await Promise.all(
-        candidates.map(async (item) => {
-          const isSeriesItem = item.mediaType === 'SERIES';
-          const endpoint = isSeriesItem ? `/tv/${item.id}` : `/movie/${item.id}`;
-          const raw = await tmdbFetch<TmdbMediaRaw>(endpoint, {
+      const detailedRaw = await mapWithConcurrency(candidates, 5, async (item) => {
+        const isSeriesItem = item.mediaType === 'SERIES';
+        const endpoint = isSeriesItem ? `/tv/${item.id}` : `/movie/${item.id}`;
+        const raw = await tmdbFetch<TmdbMediaRaw>(
+          endpoint,
+          {
             append_to_response: isSeriesItem
               ? 'credits,videos,watch/providers,recommendations,similar,images,season/1'
               : 'credits,videos,watch/providers,recommendations,similar,images',
             include_image_language: 'en,xx,null',
-          });
-          return raw ? { raw, mediaType: item.mediaType } : null;
-        })
-      );
+          },
+          budget
+        );
+        return raw ? { raw, mediaType: item.mediaType } : null;
+      });
 
       let items = detailedRaw
         .filter((d): d is { raw: TmdbMediaRaw; mediaType: MediaType } => Boolean(d))
@@ -1419,7 +1429,7 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
           studiosPromise,
           networksPromise,
           isUnfilteredHome
-            ? resolveHomeNetworkRows(true, region, hydratedById, items)
+            ? resolveHomeNetworkRows(true, region, hydratedById, items, budget)
             : Promise.resolve<NetworkShowcaseRow[]>([]),
         ]);
 
