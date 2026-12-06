@@ -1,0 +1,6 @@
+{
+  "name": "KFLOW",
+  "description": "Curated cinema streaming platform built with React, Node.js SSR, GraphQL, and TMDB metadata & real-time watch providers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

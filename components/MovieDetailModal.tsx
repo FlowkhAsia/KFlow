@@ -1,0 +1,1122 @@
+'use client';
+
+import Image from 'next/image';
+import {
+  ArrowLeft,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsUpDown,
+  ExternalLink,
+  Film,
+  Globe,
+  LayoutGrid,
+  MoreHorizontal,
+  Play,
+  Plus,
+  X,
+} from 'lucide-react';
+import { motion } from 'motion/react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  fetchMovieDetailCached,
+  fetchTvSeasonCached,
+  getCachedMovieDetail,
+  getCachedTvSeason,
+  prefetchMovieDetail,
+  prefetchTvSeason,
+  setCachedMovieDetail,
+  setCachedTvSeason,
+} from '@/lib/graphql-client';
+import type { Episode, GraphQLTrace, Movie, TvSeason } from '@/lib/types';
+import MovieTitleLogo from './MovieTitleLogo';
+import PosterArtwork from './PosterArtwork';
+
+interface MovieDetailModalProps {
+  initialMovie: Movie;
+  isInWatchlist: boolean;
+  onClose: () => void;
+  onWatch: (movie: Movie, episode?: Episode) => void;
+  onToggleWatchlist: (movieId: string) => void;
+  onSelectMovieById: (movieId: string) => void;
+  onTrace: (trace: GraphQLTrace) => void;
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ''}${parts[parts.length - 1][0] ?? ''}`.toUpperCase();
+}
+
+function formatRuntimeFull(minutes: number): string {
+  if (!Number.isFinite(minutes) || minutes <= 0) return '—';
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  if (hours === 0) return `${mins}m`;
+  if (mins === 0) return `${hours}h`;
+  return `${hours}h ${mins}m`;
+}
+
+function formatLanguageName(code: string): string {
+  const trimmed = code.trim();
+  if (!trimmed) return 'English';
+  try {
+    const displayNames = new Intl.DisplayNames(['en'], { type: 'language' });
+    return displayNames.of(trimmed.toLowerCase()) ?? trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
+function formatReleaseDateShort(dateStr: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr);
+  if (!match) return dateStr || 'TBA';
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(year, month - 1, day)));
+}
+
+function formatCurrencyUsd(amount: number): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
+function DetailScrollRow({
+  id,
+  title,
+  subtitle,
+  headerNode,
+  itemCount,
+  resetKey,
+  children,
+}: {
+  id?: string;
+  title: string;
+  subtitle?: string;
+  headerNode?: React.ReactNode;
+  itemCount: number;
+  resetKey?: string | number;
+  children: React.ReactNode;
+}) {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const [scrollState, setScrollState] = useState({
+    canLeft: false,
+    canRight: false,
+  });
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+
+    const updateMetrics = () => {
+      const { scrollLeft, scrollWidth, clientWidth } = el;
+      const maxScroll = Math.max(0, scrollWidth - clientWidth);
+      setScrollState({
+        canLeft: scrollLeft > 8,
+        canRight: scrollLeft < maxScroll - 8,
+      });
+    };
+
+    updateMetrics();
+    el.addEventListener('scroll', updateMetrics, { passive: true });
+    const ro = new ResizeObserver(updateMetrics);
+    ro.observe(el);
+
+    return () => {
+      el.removeEventListener('scroll', updateMetrics);
+      ro.disconnect();
+    };
+  }, [itemCount, resetKey]);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || resetKey === undefined) return;
+    el.scrollTo({ left: 0, behavior: 'auto' });
+  }, [resetKey]);
+
+  const scrollRow = (direction: 'left' | 'right') => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const gap = Number.parseFloat(window.getComputedStyle(el).columnGap) || 16;
+    const distance = Math.max(200, el.clientWidth - 4 + gap);
+    el.scrollBy({
+      left: direction === 'left' ? -distance : distance,
+      behavior: 'smooth',
+    });
+  };
+
+  return (
+    <section id={id} className="group/row">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          {headerNode ?? (
+            <h2 className="font-display text-xl font-semibold tracking-tight text-white">
+              {title}
+            </h2>
+          )}
+          {subtitle && (
+            <p className="mt-1 text-xs text-[#8E8E93] sm:text-sm">{subtitle}</p>
+          )}
+        </div>
+      </div>
+
+      <div className="relative mt-5">
+        {scrollState.canLeft && (
+          <button
+            type="button"
+            onClick={() => scrollRow('left')}
+            aria-label={`Scroll ${title} left`}
+            className="group/btn absolute inset-y-0 z-30 hidden items-center justify-center text-white/75 opacity-0 transition-all duration-150 hover:text-white group-hover/row:opacity-100 focus-visible:opacity-100 md:flex md:-left-10 md:w-10 lg:-left-12 lg:w-12 xl:-left-14 xl:w-14 2xl:-left-16 2xl:w-16"
+          >
+            <ChevronLeft
+              className="h-8 w-8 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] transition-transform duration-150 group-hover/btn:scale-125 group-active/btn:scale-95"
+              strokeWidth={2.2}
+              aria-hidden="true"
+            />
+          </button>
+        )}
+
+        <div
+          ref={scrollerRef}
+          className="scrollbar-hide -mx-[2px] flex snap-x snap-mandatory gap-2.5 overflow-x-auto scroll-smooth scroll-px-[2px] px-[2px] pb-2 sm:gap-3 md:gap-3.5 lg:gap-4"
+        >
+          {children}
+        </div>
+
+        {scrollState.canRight && (
+          <button
+            type="button"
+            onClick={() => scrollRow('right')}
+            aria-label={`Scroll ${title} right`}
+            className="group/btn absolute inset-y-0 z-30 hidden items-center justify-center text-white/75 opacity-0 transition-all duration-150 hover:text-white group-hover/row:opacity-100 focus-visible:opacity-100 md:flex md:-right-10 md:w-10 lg:-right-12 lg:w-12 xl:-right-14 xl:w-14 2xl:-right-16 2xl:w-16"
+          >
+            <ChevronRight
+              className="h-8 w-8 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] transition-transform duration-150 group-hover/btn:scale-125 group-active/btn:scale-95"
+              strokeWidth={2.2}
+              aria-hidden="true"
+            />
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export default function MovieDetailModal({
+  initialMovie,
+  isInWatchlist,
+  onClose,
+  onWatch,
+  onToggleWatchlist,
+  onSelectMovieById,
+  onTrace,
+}: MovieDetailModalProps) {
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const seasonMenuRef = useRef<HTMLDivElement | null>(null);
+  const episodeMenuRef = useRef<HTMLDivElement | null>(null);
+  const resolvedInitial = getCachedMovieDetail(initialMovie.id) ?? initialMovie;
+  const initialMovieRef = useRef<Movie>(resolvedInitial);
+  const [movie, setMovie] = useState<Movie>(resolvedInitial);
+  const [isLoadingDetails, setIsLoadingDetails] = useState(false);
+  const [backdropError, setBackdropError] = useState(false);
+  const [failedCast, setFailedCast] = useState<Record<string, boolean>>({});
+  const [failedEpisodeStills, setFailedEpisodeStills] = useState<Record<number, boolean>>({});
+  const [failedCompanyLogos, setFailedCompanyLogos] = useState<Record<string, boolean>>({});
+  const [nowTimestamp, setNowTimestamp] = useState<number>(() => Date.now());
+  const [selectedSeasonNumber, setSelectedSeasonNumber] = useState<number>(
+    resolvedInitial.initialSeason?.seasonNumber ?? resolvedInitial.seasons?.[0]?.seasonNumber ?? 1
+  );
+  const [seasonCache, setSeasonCache] = useState<Record<number, TvSeason>>(() => {
+    const initialMap: Record<number, TvSeason> = {};
+    if (resolvedInitial.initialSeason) {
+      initialMap[resolvedInitial.initialSeason.seasonNumber] = resolvedInitial.initialSeason;
+    }
+    for (const s of resolvedInitial.seasons ?? []) {
+      const cached = getCachedTvSeason(resolvedInitial.id, s.seasonNumber);
+      if (cached) initialMap[s.seasonNumber] = cached;
+    }
+    return initialMap;
+  });
+  const [isLoadingSeason, setIsLoadingSeason] = useState(false);
+  const [isSeasonMenuOpen, setIsSeasonMenuOpen] = useState(false);
+  const [episodeMenu, setEpisodeMenu] = useState<{
+    episode: Episode;
+    top: number;
+    right: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const seed = initialMovieRef.current;
+    const alreadyHasSeriesEpisodes =
+      seed.mediaType !== 'SERIES' ||
+      (Boolean(seed.seasons && seed.seasons.length > 0) && Boolean(seed.initialSeason));
+
+    if (alreadyHasSeriesEpisodes) {
+      setCachedMovieDetail(seed);
+      scrollContainerRef.current?.scrollTo({ top: 0 });
+      return;
+    }
+
+    async function hydrateMovieDetail() {
+      setIsLoadingDetails(true);
+      try {
+        const { movie: fetchedMovie, trace } = await fetchMovieDetailCached(
+          initialMovie.id,
+          'GetMovieDetail'
+        );
+        if (!cancelled && fetchedMovie) {
+          setMovie(fetchedMovie);
+          const initialSeason = fetchedMovie.initialSeason;
+          if (initialSeason) {
+            setCachedTvSeason(fetchedMovie.id, initialSeason);
+            setSeasonCache((prev) => ({
+              ...prev,
+              [initialSeason.seasonNumber]: initialSeason,
+            }));
+            setSelectedSeasonNumber(initialSeason.seasonNumber);
+          } else if (fetchedMovie.seasons && fetchedMovie.seasons.length > 0) {
+            setSelectedSeasonNumber(fetchedMovie.seasons[0].seasonNumber);
+          }
+          if (trace) onTrace(trace);
+        }
+      } catch {
+        // Keep initial movie details if offline
+      } finally {
+        if (!cancelled) setIsLoadingDetails(false);
+      }
+    }
+
+    scrollContainerRef.current?.scrollTo({ top: 0 });
+    void hydrateMovieDetail();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialMovie.id, onTrace]);
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (episodeMenu) {
+          setEpisodeMenu(null);
+        } else if (isSeasonMenuOpen) {
+          setIsSeasonMenuOpen(false);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [onClose, isSeasonMenuOpen, episodeMenu]);
+
+  useEffect(() => {
+    if (!isSeasonMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (seasonMenuRef.current && !seasonMenuRef.current.contains(e.target as Node)) {
+        setIsSeasonMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [isSeasonMenuOpen]);
+
+  useEffect(() => {
+    if (!episodeMenu) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (episodeMenuRef.current && !episodeMenuRef.current.contains(e.target as Node)) {
+        setEpisodeMenu(null);
+      }
+    };
+    const handleScroll = () => setEpisodeMenu(null);
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('scroll', handleScroll, true);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('scroll', handleScroll, true);
+    };
+  }, [episodeMenu]);
+
+  const handleSelectSeason = async (seasonNumber: number) => {
+    setIsSeasonMenuOpen(false);
+    setSelectedSeasonNumber(seasonNumber);
+
+    const existing = seasonCache[seasonNumber] ?? getCachedTvSeason(movie.id, seasonNumber);
+    if (existing) {
+      if (!seasonCache[seasonNumber]) {
+        setSeasonCache((prev) => ({ ...prev, [seasonNumber]: existing }));
+      }
+      return;
+    }
+
+    setIsLoadingSeason(true);
+    try {
+      const { season, trace } = await fetchTvSeasonCached(
+        movie.id,
+        seasonNumber,
+        'GetTvSeason'
+      );
+      if (season) {
+        setSeasonCache((prev) => ({
+          ...prev,
+          [seasonNumber]: season,
+        }));
+        if (trace) onTrace(trace);
+      }
+    } catch {
+      // Keep current state on transient error
+    } finally {
+      setIsLoadingSeason(false);
+    }
+  };
+
+  const seasonsList = movie.seasons ?? [];
+  const uncachedSeasonsToPrefetch: number[] = [];
+  if (movie.mediaType === 'SERIES' && seasonsList.length > 1) {
+    for (const s of seasonsList) {
+      if (s.seasonNumber === selectedSeasonNumber) continue;
+      if (!seasonCache[s.seasonNumber] && !getCachedTvSeason(movie.id, s.seasonNumber)) {
+        uncachedSeasonsToPrefetch.push(s.seasonNumber);
+      }
+      if (uncachedSeasonsToPrefetch.length >= 3) break;
+    }
+  }
+  const seasonsPrefetchKey = uncachedSeasonsToPrefetch.join(',');
+
+  useEffect(() => {
+    if (!seasonsPrefetchKey) return;
+    let cancelled = false;
+    const targets = seasonsPrefetchKey
+      .split(',')
+      .map((n) => Number.parseInt(n, 10))
+      .filter((n) => Number.isFinite(n));
+
+    void Promise.all(
+      targets.map(async (targetSeason) => {
+        try {
+          const { season } = await fetchTvSeasonCached(
+            movie.id,
+            targetSeason,
+            'PrefetchTvSeason'
+          );
+          if (!cancelled && season) {
+            setSeasonCache((prev) =>
+              prev[targetSeason] ? prev : { ...prev, [targetSeason]: season }
+            );
+          }
+        } catch {
+          // Ignore silent prefetch failure
+        }
+      })
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [movie.id, seasonsPrefetchKey]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowTimestamp(Date.now());
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const endsAtLabel =
+    movie.mediaType !== 'SERIES' && movie.runtimeMinutes > 0
+      ? new Date(nowTimestamp + movie.runtimeMinutes * 60_000).toLocaleTimeString([], {
+          hour: 'numeric',
+          minute: '2-digit',
+        })
+      : null;
+
+  const wp = movie.watchAvailability;
+  const isSeries = movie.mediaType === 'SERIES';
+  const seasons = movie.seasons ?? [];
+  const activeSeasonSummary =
+    seasons.find((s) => s.seasonNumber === selectedSeasonNumber) ?? seasons[0] ?? null;
+  const activeSeason =
+    seasonCache[selectedSeasonNumber] ??
+    (movie.initialSeason?.seasonNumber === selectedSeasonNumber ? movie.initialSeason : null);
+  const episodes = activeSeason?.episodes ?? [];
+  const durationDisplay = isSeries
+    ? `${movie.seasonsCount ?? 1} ${(movie.seasonsCount ?? 1) === 1 ? 'Season' : 'Seasons'}${
+        movie.episodesCount ? ` · ${movie.episodesCount} Episodes` : ''
+      }`
+    : `${movie.runtimeMinutes}m`;
+  const hasTrailer = movie.videos.some((v) => v.site === 'YouTube' && v.key);
+
+  return (
+    <motion.div
+      ref={scrollContainerRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${movie.title} full screen details`}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.2 }}
+      className="fixed inset-0 z-50 overflow-y-auto bg-[#141414] text-white"
+    >
+      {/* Floating Apple TV+ Navigation Bar */}
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-30 mx-auto flex max-w-[1800px] items-center justify-between px-4 py-4 sm:px-7 md:px-10 md:py-6 lg:px-12 xl:px-14 2xl:px-16">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Back to browse"
+          className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-black/45 px-4 py-2 text-sm font-medium text-white backdrop-blur-xl ring-1 ring-inset ring-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-white/20 hover:scale-[1.02] active:scale-[0.97]"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <span>Back</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close details"
+          className="pointer-events-auto inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-xl ring-1 ring-inset ring-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-white/20 hover:scale-105 active:scale-95"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* Full-Screen Edge-to-Edge Apple TV+ Cinema Hero */}
+      <section className="relative flex min-h-[68vh] w-full items-end overflow-hidden bg-[#141414] md:min-h-[76vh] xl:min-h-[80vh]">
+        {movie.backdropUrl && !backdropError ? (
+          <Image
+            src={movie.backdropUrl}
+            alt={`${movie.title} cinema backdrop`}
+            fill
+            priority
+            sizes="100vw"
+            referrerPolicy="no-referrer"
+            onError={() => setBackdropError(true)}
+            className="object-cover object-center"
+          />
+        ) : (
+          <div
+            className="absolute inset-0"
+            style={{
+              background: `radial-gradient(circle at 72% 30%, ${movie.posterTheme.accent}38 0%, ${movie.posterTheme.bgTo} 55%, #141414 100%)`,
+            }}
+          />
+        )}
+
+        {/* Cinematic Gradient Scrims */}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#141414] via-[#141414]/65 to-transparent" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#141414] via-[#141414]/35 to-black/45" />
+
+        {/* Hero Foreground Container */}
+        <div className="relative z-10 mx-auto w-full max-w-[1800px] px-4 pb-12 pt-28 sm:px-7 md:px-10 md:pb-16 lg:px-12 xl:px-14 2xl:px-16">
+          <div className="grid gap-8 lg:grid-cols-[1.35fr_1fr] lg:items-end">
+            <div className="flex flex-col">
+              <p className="mb-3 text-xs font-semibold tracking-widest uppercase text-[#E5E5E5]">
+                <span className="text-[#E50914] font-bold">K</span>{' '}
+                {isSeries ? 'SERIES' : 'FILM'}
+              </p>
+
+              <MovieTitleLogo key={movie.id} movie={movie} size="hero" />
+
+              {movie.tagline && (
+                <p className="mt-3 text-sm font-medium text-white/80 md:text-base">
+                  {movie.tagline}
+                </p>
+              )}
+
+              {/* Apple TV+ Pill Action Controls */}
+              <div className="mt-6 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onWatch(movie)}
+                  className="inline-flex items-center gap-2.5 rounded-full bg-white px-8 py-3.5 text-[15px] font-semibold text-[#111111] shadow-[0_8px_28px_rgba(0,0,0,0.45)] transition-all duration-150 hover:bg-white/90 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap"
+                >
+                  <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                  <span>{hasTrailer ? 'Play / Trailer' : 'Play'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onToggleWatchlist(movie.id)}
+                  aria-pressed={isInWatchlist}
+                  className="inline-flex items-center gap-2 rounded-full bg-white/14 px-6 py-3.5 text-[15px] font-medium text-white backdrop-blur-xl ring-1 ring-inset ring-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-white/24 hover:ring-white/38 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap"
+                >
+                  {isInWatchlist ? (
+                    <>
+                      <Check className="h-4 w-4 text-[#46D369]" aria-hidden="true" />
+                      <span>In My List</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="h-4 w-4" aria-hidden="true" />
+                      <span>Add to My List</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <p className="mt-6 max-w-2xl text-sm leading-relaxed text-[#E5E5E5] md:text-base">
+                {movie.overview}
+              </p>
+            </div>
+
+            {/* Right Metadata Summary Card & Production Logos (Apple TV+ Style) */}
+            <div className="flex w-full flex-col lg:mb-1 lg:max-w-[420px] lg:justify-self-end">
+              <div className="overflow-hidden rounded-2xl bg-[#18181B]/65 backdrop-blur-2xl ring-1 ring-white/15 divide-y divide-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.45)]">
+                <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
+                  <span className="text-[#8E8E93]">Runtime</span>
+                  <span className="text-right font-mono-tabular font-semibold text-white">
+                    {isSeries ? (
+                      durationDisplay
+                    ) : (
+                      <>
+                        <span>{formatRuntimeFull(movie.runtimeMinutes)}</span>
+                        {endsAtLabel && (
+                          <span className="font-normal text-[#8E8E93]">
+                            {' '}
+                            &bull; Ends {endsAtLabel}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
+                  <span className="text-[#8E8E93]">Language</span>
+                  <span className="text-right font-semibold text-white">
+                    {formatLanguageName(movie.language)}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
+                  <span className="text-[#8E8E93]">Release Date</span>
+                  <span className="text-right font-mono-tabular font-semibold text-white">
+                    {formatReleaseDateShort(movie.releaseDate)}
+                  </span>
+                </div>
+
+                {movie.budget && movie.budget > 0 ? (
+                  <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
+                    <span className="text-[#8E8E93]">Budget</span>
+                    <span className="text-right font-mono-tabular font-semibold text-white">
+                      {formatCurrencyUsd(movie.budget)}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
+                    <span className="text-[#8E8E93]">
+                      {isSeries ? 'Creator' : 'Director'}
+                    </span>
+                    <span className="truncate text-right font-semibold text-white">
+                      {movie.director}
+                    </span>
+                  </div>
+                )}
+
+                {movie.collectionName && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const relatedEl = scrollContainerRef.current?.querySelector(
+                        '#detail-related-section'
+                      );
+                      relatedEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    className="flex w-full items-center justify-between gap-4 px-4 py-2.5 text-left text-[13px] transition-colors hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/40"
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <LayoutGrid
+                        className="h-4 w-4 shrink-0 text-[#8E8E93]"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate font-semibold text-white">
+                        {movie.collectionName}
+                      </span>
+                    </span>
+                    <ChevronRight
+                      className="h-4 w-4 shrink-0 text-[#8E8E93]"
+                      aria-hidden="true"
+                    />
+                  </button>
+                )}
+              </div>
+
+              {movie.productionCompanies && movie.productionCompanies.length > 0 && (
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-x-8 gap-y-2.5 px-3">
+                  {movie.productionCompanies.slice(0, 2).map((company) => {
+                    const failKey = `${movie.id}-${company.id}`;
+                    const showLogo = Boolean(
+                      company.logoUrl && !failedCompanyLogos[failKey]
+                    );
+                    return showLogo ? (
+                      <Image
+                        key={company.id}
+                        src={company.logoUrl!}
+                        alt={company.name}
+                        width={140}
+                        height={40}
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedCompanyLogos((prev) => ({
+                            ...prev,
+                            [failKey]: true,
+                          }))
+                        }
+                        className="h-6 w-auto max-w-[125px] object-contain brightness-0 invert opacity-75 sm:h-7"
+                      />
+                    ) : (
+                      <span
+                        key={company.id}
+                        className="font-display text-xs font-bold tracking-[0.18em] uppercase text-white/70"
+                      >
+                        {company.name}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Full-Screen Lower Content Sections */}
+      <div className="mx-auto flex max-w-[1800px] flex-col gap-12 px-4 pb-20 pt-4 sm:px-7 md:px-10 lg:px-12 xl:px-14 2xl:px-16">
+        {/* Apple TV+ Episodes Section (Series Only) */}
+        {isSeries && (isLoadingDetails || isLoadingSeason || episodes.length > 0) && (
+          <DetailScrollRow
+            title={activeSeasonSummary?.name || `Season ${selectedSeasonNumber}`}
+            itemCount={episodes.length > 0 ? episodes.length : 5}
+            resetKey={selectedSeasonNumber}
+            headerNode={
+              <div ref={seasonMenuRef} className="relative inline-flex items-center">
+                {seasons.length > 1 ? (
+                  <>
+                    <button
+                      type="button"
+                      onMouseEnter={() => {
+                        for (const s of seasons) {
+                          if (!seasonCache[s.seasonNumber]) {
+                            prefetchTvSeason(movie.id, s.seasonNumber);
+                          }
+                        }
+                      }}
+                      onClick={() => {
+                        for (const s of seasons) {
+                          if (!seasonCache[s.seasonNumber]) {
+                            prefetchTvSeason(movie.id, s.seasonNumber);
+                          }
+                        }
+                        setIsSeasonMenuOpen((prev) => !prev);
+                      }}
+                      aria-expanded={isSeasonMenuOpen}
+                      aria-haspopup="listbox"
+                      className="group/season inline-flex items-center gap-1.5 font-display text-xl font-bold tracking-tight text-white transition-colors hover:text-white/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-sm sm:text-[22px]"
+                    >
+                      <span>{activeSeasonSummary?.name || `Season ${selectedSeasonNumber}`}</span>
+                      <ChevronsUpDown
+                        className="h-4 w-4 text-white/75 transition-colors group-hover/season:text-white"
+                        aria-hidden="true"
+                      />
+                    </button>
+
+                    {isSeasonMenuOpen && (
+                      <div
+                        role="listbox"
+                        aria-label="Select season"
+                        className="absolute left-0 top-full z-40 mt-2 min-w-[210px] overflow-hidden rounded-2xl bg-[#1E1E22]/95 p-1.5 backdrop-blur-2xl ring-1 ring-white/15 shadow-[0_20px_50px_rgba(0,0,0,0.75)]"
+                      >
+                        {seasons.map((season) => {
+                          const isSelected = season.seasonNumber === selectedSeasonNumber;
+                          return (
+                            <button
+                              key={season.id}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              onClick={() => void handleSelectSeason(season.seasonNumber)}
+                              className={`flex w-full items-center justify-between gap-4 rounded-xl px-3.5 py-2 text-left text-sm transition-colors ${
+                                isSelected
+                                  ? 'bg-white/14 font-semibold text-white'
+                                  : 'text-[#E5E5EA] hover:bg-white/10'
+                              }`}
+                            >
+                              <span className="truncate">{season.name}</span>
+                              <span className="flex items-center gap-2 shrink-0 text-xs text-[#8E8E93] font-mono-tabular">
+                                <span>{season.episodeCount} ep</span>
+                                {isSelected && (
+                                  <Check className="h-3.5 w-3.5 text-white" aria-hidden="true" />
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <h2 className="font-display text-xl font-bold tracking-tight text-white sm:text-[22px]">
+                    {activeSeasonSummary?.name || 'Season 1'}
+                  </h2>
+                )}
+              </div>
+            }
+          >
+            {isLoadingSeason || (isLoadingDetails && episodes.length === 0)
+              ? Array.from({ length: 5 }).map((_, idx) => (
+                  <div
+                    key={`ep-skeleton-${idx}`}
+                    className="aspect-[4/3] w-[82%] shrink-0 snap-start animate-pulse rounded-xl bg-white/[0.08] sm:w-[calc((100%-13px)/2)] md:w-[calc((100%-29px)/3)] lg:w-[calc((100%-49px)/4)] xl:w-[calc((100%-65px)/5)]"
+                  />
+                ))
+              : episodes.map((ep, idx) => {
+                  const stillSrc =
+                    !failedEpisodeStills[ep.id] && (ep.stillUrl || movie.backdropUrl)
+                      ? ep.stillUrl || movie.backdropUrl
+                      : null;
+                  const runtimeText = `${ep.runtimeMinutes ?? movie.runtimeMinutes}m`;
+
+                  return (
+                    <div
+                      key={ep.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => onWatch(movie, ep)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onWatch(movie, ep);
+                        }
+                      }}
+                      className="group/ep relative flex aspect-[4/3] w-[82%] shrink-0 snap-start cursor-pointer flex-col justify-end overflow-hidden rounded-xl bg-[#1C1C1E] text-left after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-xl after:ring-1 after:ring-inset after:ring-white/12 after:transition-colors after:duration-150 hover:after:ring-white/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:w-[calc((100%-13px)/2)] md:w-[calc((100%-29px)/3)] lg:w-[calc((100%-49px)/4)] xl:w-[calc((100%-65px)/5)]"
+                    >
+                      {stillSrc ? (
+                        <Image
+                          src={stillSrc}
+                          alt={`${movie.title} — ${ep.name}`}
+                          fill
+                          priority={idx < 5}
+                          loading={idx < 5 ? undefined : idx < 15 ? 'eager' : 'lazy'}
+                          sizes="(max-width: 640px) 82vw, (max-width: 1024px) 34vw, 22vw"
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setFailedEpisodeStills((prev) => ({ ...prev, [ep.id]: true }))
+                          }
+                          className="object-cover object-center"
+                        />
+                      ) : (
+                        <div
+                          className="absolute inset-0 flex items-center justify-center"
+                          style={{
+                            background: `radial-gradient(circle at 70% 35%, ${movie.posterTheme.accent}35 0%, ${movie.posterTheme.bgTo} 55%, #18181B 100%)`,
+                          }}
+                        />
+                      )}
+
+                      {/* Smooth Apple TV+ Frosted Blur + Gradient Overlay on Bottom Half */}
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-[64%] backdrop-blur-md"
+                        style={{
+                          WebkitMaskImage:
+                            'linear-gradient(to bottom, transparent 0%, black 42%, black 100%)',
+                          maskImage:
+                            'linear-gradient(to bottom, transparent 0%, black 42%, black 100%)',
+                        }}
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 z-[6] bg-gradient-to-t from-black/92 via-black/55 via-45% to-transparent"
+                      />
+
+                      {/* Episode Info & Bottom Controls Overlaid cleanly */}
+                      <div className="relative z-10 flex w-full flex-col p-3.5 sm:p-4">
+                        <span className="text-[10px] font-semibold tracking-wider uppercase text-white/65 font-mono-tabular">
+                          Episode {ep.episodeNumber}
+                        </span>
+
+                        <h3 className="mt-0.5 w-full text-[14px] font-bold leading-snug text-white line-clamp-1 sm:text-[15px]">
+                          {ep.name}
+                        </h3>
+
+                        <p className="mt-1 text-[12px] leading-[1.35] text-white/75 line-clamp-2">
+                          {ep.overview || 'Episode synopsis unavailable.'}
+                        </p>
+
+                        <div className="mt-2.5 flex items-center justify-between gap-2 text-xs font-medium text-white/80 font-mono-tabular">
+                          <span className="inline-flex items-center gap-1.5">
+                            {ep.episodeNumber === 1 && (
+                              <Play className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
+                            )}
+                            <span>{runtimeText}</span>
+                          </span>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (episodeMenu?.episode.id === ep.id) {
+                                setEpisodeMenu(null);
+                                return;
+                              }
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              setEpisodeMenu({
+                                episode: ep,
+                                top: rect.bottom + 8,
+                                right: Math.max(12, window.innerWidth - rect.right),
+                              });
+                            }}
+                            aria-label={`More options for ${ep.name}`}
+                            aria-expanded={episodeMenu?.episode.id === ep.id}
+                            className="inline-flex h-6 w-6 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                          >
+                            <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+          </DetailScrollRow>
+        )}
+
+        {episodeMenu &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              ref={episodeMenuRef}
+              style={{
+                top: episodeMenu.top,
+                right: episodeMenu.right,
+              }}
+              onClick={(e) => e.stopPropagation()}
+              className="fixed z-[70] w-48 overflow-hidden rounded-xl border border-white/15 bg-[#1C1C1E]/95 p-1 text-left shadow-2xl backdrop-blur-xl"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  const targetEp = episodeMenu.episode;
+                  setEpisodeMenu(null);
+                  onWatch(movie, targetEp);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-white/12"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                <span>Play Episode {episodeMenu.episode.episodeNumber}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setEpisodeMenu(null);
+                  onToggleWatchlist(movie.id);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-white/12"
+              >
+                {isInWatchlist ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-[#46D369]" aria-hidden="true" />
+                    <span>In My List</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Add to My List</span>
+                  </>
+                )}
+              </button>
+            </div>,
+            document.body
+          )}
+
+        {/* Global Watch Providers (TMDB Real-Time Availability) */}
+        <section>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Globe className="h-5 w-5 text-[#E50914]" aria-hidden="true" />
+              <h2 className="font-display text-xl font-semibold tracking-tight text-white">
+                How to Watch
+              </h2>
+              {isLoadingDetails && (
+                <span className="text-xs text-[#999999]">Updating availability...</span>
+              )}
+            </div>
+
+            {wp.link && (
+              <a
+                href={wp.link}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-4 py-1.5 text-xs font-medium text-[#E5E5E5] ring-1 ring-inset ring-white/15 backdrop-blur-md transition-colors hover:bg-white/20 hover:text-white"
+              >
+                <span>TMDB Watch Index</span>
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
+            )}
+          </div>
+
+          <div className="mt-5 grid gap-4 sm:grid-cols-3">
+            <div className="rounded-2xl bg-[#1C1C1E] p-5 ring-1 ring-white/10">
+              <p className="text-xs font-medium text-[#8E8E93]">Stream</p>
+              <p className="mt-1.5 text-sm font-semibold text-white md:text-base">
+                {wp.flatrate.length > 0
+                  ? wp.flatrate.map((p) => p.providerName).join(', ')
+                  : 'Not in subscription flatrate'}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-[#1C1C1E] p-5 ring-1 ring-white/10">
+              <p className="text-xs font-medium text-[#8E8E93]">Rent</p>
+              <p className="mt-1.5 text-sm font-semibold text-white md:text-base">
+                {wp.rent.length > 0
+                  ? wp.rent.map((p) => p.providerName).join(', ')
+                  : 'Unavailable'}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-[#1C1C1E] p-5 ring-1 ring-white/10">
+              <p className="text-xs font-medium text-[#8E8E93]">Buy</p>
+              <p className="mt-1.5 text-sm font-semibold text-white md:text-base">
+                {wp.buy.length > 0
+                  ? wp.buy.map((p) => p.providerName).join(', ')
+                  : 'Unavailable'}
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Cast & Crew Row (Rectangular Portrait Cards with TMDB Photos + Arrows) */}
+        {movie.cast.length > 0 && (
+          <DetailScrollRow title="Cast & Crew" itemCount={movie.cast.length}>
+            {movie.cast.map((member) => {
+              const castKey = `${member.id}-${member.name}`;
+              const showPhoto = Boolean(member.profileUrl && !failedCast[castKey]);
+              return (
+                <div
+                  key={castKey}
+                  className="flex w-28 shrink-0 snap-start flex-col text-left sm:w-32 lg:w-36"
+                >
+                  <div className="relative aspect-[3/4] w-full overflow-hidden rounded-xl bg-gradient-to-br from-[#2C2C2E] to-[#18181A] after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:ring-1 after:ring-inset after:ring-white/12">
+                    {showPhoto ? (
+                      <Image
+                        src={member.profileUrl!}
+                        alt={member.name}
+                        fill
+                        sizes="128px"
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedCast((prev) => ({ ...prev, [castKey]: true }))
+                        }
+                        className="object-cover object-top"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center font-display text-lg font-bold text-white/75">
+                        {getInitials(member.name)}
+                      </div>
+                    )}
+                  </div>
+                  <p className="mt-2 w-full text-xs font-semibold text-white truncate sm:text-[13px]">
+                    {member.name}
+                  </p>
+                  <p className="mt-0.5 w-full text-[11px] text-[#8E8E93] truncate">
+                    {member.character}
+                  </p>
+                </div>
+              );
+            })}
+          </DetailScrollRow>
+        )}
+
+        {/* Related / More Like This Row (TMDB Recommendations + Standard Poster Size + Arrows) */}
+        {movie.similar.length > 0 && (
+          <DetailScrollRow
+            id="detail-related-section"
+            title="Related"
+            subtitle={`If you liked ${movie.title}, you might also like…`}
+            itemCount={movie.similar.length}
+          >
+            {movie.similar.map((sim) => {
+              const simIsSeries = sim.mediaType === 'SERIES';
+              return (
+                <button
+                  key={sim.id}
+                  type="button"
+                  onMouseEnter={() => prefetchMovieDetail(sim.id)}
+                  onFocus={() => prefetchMovieDetail(sim.id)}
+                  onClick={() => onSelectMovieById(sim.id)}
+                  aria-label={sim.title}
+                  title={sim.title}
+                  className="group relative aspect-[2/3] w-[42%] shrink-0 snap-start overflow-hidden rounded-xl bg-[#181818] text-left after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-xl after:ring-1 after:ring-inset after:ring-white/12 after:transition-colors after:duration-150 hover:after:ring-white/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:w-[calc((100%-37px)/4)] md:w-[calc((100%-57px)/5)] lg:w-[calc((100%-81px)/6)] xl:w-[calc((100%-97px)/7)] 2xl:w-[calc((100%-113px)/8)]"
+                >
+                  <PosterArtwork
+                    title={sim.title}
+                    director={sim.director}
+                    releaseYear={sim.releaseYear}
+                    posterUrl={sim.posterUrl}
+                    posterTheme={sim.posterTheme}
+                  />
+                  <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between bg-gradient-to-b from-black/70 via-black/25 to-transparent p-2.5">
+                    <span className="text-[10px] font-semibold tracking-wider uppercase text-white/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
+                      <span className="text-[#E50914] font-bold">K</span>{' '}
+                      <span className="opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+                        {simIsSeries ? 'SERIES' : 'FILM'}
+                      </span>
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </DetailScrollRow>
+        )}
+
+        {/* About Technical Specs Footer */}
+        <section>
+          <div className="flex items-center gap-2 text-white">
+            <Film className="h-4 w-4 text-[#8E8E93]" aria-hidden="true" />
+            <h2 className="font-display text-lg font-semibold">About</h2>
+          </div>
+          <div className="mt-5 grid gap-6 text-xs sm:grid-cols-2 md:grid-cols-4">
+            <div>
+              <p className="text-[#8E8E93]">Released</p>
+              <p className="mt-1 font-mono-tabular text-sm font-medium text-white">
+                {movie.releaseDate}
+              </p>
+            </div>
+            <div>
+              <p className="text-[#8E8E93]">{isSeries ? 'Seasons' : 'Runtime'}</p>
+              <p className="mt-1 font-mono-tabular text-sm font-medium text-white">
+                {durationDisplay}
+              </p>
+            </div>
+            <div>
+              <p className="text-[#8E8E93]">Original Language</p>
+              <p className="mt-1 font-mono-tabular text-sm font-medium text-white">
+                {movie.language}
+              </p>
+            </div>
+            <div>
+              <p className="text-[#8E8E93]">Audience Rating</p>
+              <p className="mt-1 font-mono-tabular text-sm font-medium text-white">
+                {movie.voteAverage.toFixed(1)} / 10 ({movie.voteCount.toLocaleString()} votes)
+              </p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </motion.div>
+  );
+}
