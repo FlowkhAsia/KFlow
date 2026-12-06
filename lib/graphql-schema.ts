@@ -1,6 +1,12 @@
 import { buildSchema, graphql } from 'graphql';
 import { CURATED_GENRES } from './cinema-catalog';
-import { normalizeRegion, resolveMovieById, resolveStreamingPage, resolveTvSeason } from './tmdb-service';
+import {
+  normalizeRegion,
+  resolveMovieById,
+  resolveSearchCatalog,
+  resolveStreamingPage,
+  resolveTvSeason,
+} from './tmdb-service';
 import type { StreamingPagePayload } from './types';
 
 export const STREAMING_SCHEMA_SDL = /* GraphQL */ `
@@ -193,6 +199,8 @@ export const STREAMING_SCHEMA_SDL = /* GraphQL */ `
 
     tvSeason(seriesId: ID!, seasonNumber: Int!): TvSeason
 
+    search(query: String!, mediaType: String = "ALL", region: String = "ALL"): [Movie!]!
+
     genres: [Genre!]!
 
     providers(region: String = "ALL"): [String!]!
@@ -219,6 +227,9 @@ const rootValue = {
   },
   tvSeason: async (args: { seriesId: string; seasonNumber: number }) => {
     return resolveTvSeason(args.seriesId, args.seasonNumber);
+  },
+  search: async (args: { query: string; mediaType?: string; region?: string }) => {
+    return resolveSearchCatalog(args.query, args.mediaType, args.region);
   },
   genres: async () => {
     return CURATED_GENRES;

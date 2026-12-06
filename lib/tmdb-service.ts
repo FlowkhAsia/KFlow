@@ -156,6 +156,7 @@ interface TmdbWatchLocaleRaw {
 interface TmdbMediaRaw {
   id: number;
   media_type?: 'movie' | 'tv' | 'person';
+  known_for?: TmdbMediaRaw[];
   title?: string;
   name?: string;
   tagline?: string;
@@ -369,6 +370,29 @@ function pickBestLogoUrl(rawLogos?: TmdbLogoRaw[]): string | null {
   return bestLogo ? `${TMDB_IMAGE_BASE}/w500${bestLogo.file_path}` : null;
 }
 
+const TMDB_GENRE_BY_ID = new Map<number, Genre>([
+  [28, { id: 28, name: 'Action', slug: 'action' }],
+  [12, { id: 12, name: 'Adventure', slug: 'adventure' }],
+  [16, { id: 16, name: 'Animation', slug: 'animation' }],
+  [35, { id: 35, name: 'Comedy', slug: 'comedy' }],
+  [80, { id: 80, name: 'Crime', slug: 'crime' }],
+  [99, { id: 99, name: 'Documentary', slug: 'documentary' }],
+  [18, { id: 18, name: 'Drama', slug: 'drama' }],
+  [10751, { id: 10751, name: 'Family', slug: 'family' }],
+  [14, { id: 14, name: 'Fantasy', slug: 'fantasy' }],
+  [36, { id: 36, name: 'History', slug: 'history' }],
+  [27, { id: 27, name: 'Horror', slug: 'horror' }],
+  [10402, { id: 10402, name: 'Music', slug: 'music' }],
+  [9648, { id: 9648, name: 'Mystery', slug: 'mystery' }],
+  [10749, { id: 10749, name: 'Romance', slug: 'romance' }],
+  [878, { id: 878, name: 'Sci-Fi', slug: 'sci-fi' }],
+  [53, { id: 53, name: 'Thriller', slug: 'thriller' }],
+  [10752, { id: 10752, name: 'War', slug: 'war' }],
+  [37, { id: 37, name: 'Western', slug: 'western' }],
+  [10759, { id: 10759, name: 'Action & Adventure', slug: 'action' }],
+  [10765, { id: 10765, name: 'Sci-Fi & Fantasy', slug: 'sci-fi' }],
+]);
+
 function mapTmdbMedia(
   raw: TmdbMediaRaw,
   mediaType: MediaType,
@@ -385,7 +409,7 @@ function mapTmdbMedia(
   const genres: Genre[] =
     raw.genres?.map((g) => ({ id: g.id, name: g.name, slug: slugify(g.name) })) ??
     (raw.genre_ids ?? [])
-      .map((gid) => CURATED_GENRES.find((cg) => cg.id === gid))
+      .map((gid) => TMDB_GENRE_BY_ID.get(gid) ?? CURATED_GENRES.find((cg) => cg.id === gid))
       .filter((g): g is Genre => Boolean(g));
 
   const director =
@@ -1615,4 +1639,185 @@ export async function resolveMovieById(id: string, regionInput?: string | null):
   );
   if (!curated) return null;
   return hydrateCuratedMovie(curated, region);
+}
+
+const GENRE_SEARCH_KEYWORDS: {
+  aliases: string[];
+  movieGenreId: number;
+  tvGenreId: number;
+}[] = [
+  { aliases: ['action', 'adventure'], movieGenreId: 28, tvGenreId: 10759 },
+  { aliases: ['sci-fi', 'scifi', 'sci fi', 'science fiction'], movieGenreId: 878, tvGenreId: 10765 },
+  { aliases: ['horror', 'scary'], movieGenreId: 27, tvGenreId: 9648 },
+  { aliases: ['thriller', 'suspense'], movieGenreId: 53, tvGenreId: 80 },
+  { aliases: ['animation', 'animated', 'anime'], movieGenreId: 16, tvGenreId: 16 },
+  { aliases: ['comedy', 'funny'], movieGenreId: 35, tvGenreId: 35 },
+  { aliases: ['drama'], movieGenreId: 18, tvGenreId: 18 },
+  { aliases: ['documentary', 'doc'], movieGenreId: 99, tvGenreId: 99 },
+  { aliases: ['mystery'], movieGenreId: 9648, tvGenreId: 9648 },
+  { aliases: ['fantasy'], movieGenreId: 14, tvGenreId: 10765 },
+  { aliases: ['crime'], movieGenreId: 80, tvGenreId: 80 },
+  { aliases: ['romance', 'romantic'], movieGenreId: 10749, tvGenreId: 18 },
+];
+
+export async function resolveSearchCatalog(
+  queryInput: string,
+  mediaTypeInput?: string | null,
+  regionInput?: string | null
+): Promise<Movie[]> {
+  const query = queryInput.trim().slice(0, 120);
+  if (!query) return [];
+
+  const region = normalizeRegion(regionInput);
+  const upperMedia = (mediaTypeInput ?? 'ALL').trim().toUpperCase();
+  const mediaFilter: 'ALL' | MediaType =
+    upperMedia === 'MOVIE' || upperMedia === 'SERIES' ? upperMedia : 'ALL';
+  const auth = getTmdbAuth();
+  const normalizedQuery = query.toLowerCase();
+
+  if (auth) {
+    const budget: SubrequestBudget = { used: 0, limit: 12 };
+    const matchedGenre = GENRE_SEARCH_KEYWORDS.find((g) =>
+      g.aliases.some((alias) => normalizedQuery === alias)
+    );
+
+    const collected: { raw: TmdbMediaRaw; mediaType: MediaType }[] = [];
+    const seenKeys = new Set<string>();
+    const pushItem = (raw: TmdbMediaRaw, mediaType: MediaType) => {
+      if (!raw || typeof raw.id !== 'number') return;
+      if (mediaFilter !== 'ALL' && mediaType !== mediaFilter) return;
+      const key = `${mediaType}:${raw.id}`;
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      collected.push({ raw, mediaType });
+    };
+
+    if (matchedGenre) {
+      const [movieDisc, tvDisc] = await Promise.all([
+        mediaFilter === 'SERIES'
+          ? Promise.resolve(null)
+          : tmdbFetch<{ results: TmdbMediaRaw[] }>(
+              '/discover/movie',
+              {
+                with_genres: String(matchedGenre.movieGenreId),
+                sort_by: 'popularity.desc',
+                'vote_count.gte': '50',
+                include_adult: 'false',
+                language: 'en-US',
+                page: '1',
+              },
+              budget
+            ),
+        mediaFilter === 'MOVIE'
+          ? Promise.resolve(null)
+          : tmdbFetch<{ results: TmdbMediaRaw[] }>(
+              '/discover/tv',
+              {
+                with_genres: String(matchedGenre.tvGenreId),
+                sort_by: 'popularity.desc',
+                'vote_count.gte': '30',
+                include_adult: 'false',
+                language: 'en-US',
+                page: '1',
+              },
+              budget
+            ),
+      ]);
+      const mResults = movieDisc?.results ?? [];
+      const tResults = tvDisc?.results ?? [];
+      const maxLen = Math.max(mResults.length, tResults.length);
+      for (let i = 0; i < maxLen; i++) {
+        if (mResults[i]) pushItem(mResults[i], 'MOVIE');
+        if (tResults[i]) pushItem(tResults[i], 'SERIES');
+      }
+    } else {
+      const searchRes = await tmdbFetch<{ results: TmdbMediaRaw[] }>(
+        '/search/multi',
+        {
+          query,
+          include_adult: 'false',
+          language: 'en-US',
+          page: '1',
+        },
+        budget
+      );
+
+      for (const r of searchRes?.results ?? []) {
+        if (r.media_type === 'movie' || r.media_type === 'tv') {
+          pushItem(r, r.media_type === 'tv' ? 'SERIES' : 'MOVIE');
+        } else if (r.media_type === 'person' && Array.isArray(r.known_for)) {
+          for (const kf of r.known_for) {
+            if (kf.media_type === 'movie' || kf.media_type === 'tv') {
+              pushItem(kf, kf.media_type === 'tv' ? 'SERIES' : 'MOVIE');
+            }
+          }
+        }
+      }
+
+      if (mediaFilter !== 'ALL' && collected.length < 8) {
+        const extraRes = await tmdbFetch<{ results: TmdbMediaRaw[] }>(
+          mediaFilter === 'MOVIE' ? '/search/movie' : '/search/tv',
+          {
+            query,
+            include_adult: 'false',
+            language: 'en-US',
+            page: '1',
+          },
+          budget
+        );
+        for (const r of extraRes?.results ?? []) {
+          pushItem(r, mediaFilter);
+        }
+      }
+    }
+
+    if (collected.length > 0) {
+      const ranked = [...collected]
+        .sort((a, b) => {
+          const aTitle = (a.raw.title || a.raw.name || '').toLowerCase();
+          const bTitle = (b.raw.title || b.raw.name || '').toLowerCase();
+          const aExact = aTitle === normalizedQuery ? 2 : aTitle.startsWith(normalizedQuery) ? 1 : 0;
+          const bExact = bTitle === normalizedQuery ? 2 : bTitle.startsWith(normalizedQuery) ? 1 : 0;
+          if (aExact !== bExact) return bExact - aExact;
+          const aHasArt = a.raw.poster_path ? 1 : 0;
+          const bHasArt = b.raw.poster_path ? 1 : 0;
+          if (aHasArt !== bHasArt) return bHasArt - aHasArt;
+          return (b.raw.popularity ?? 0) - (a.raw.popularity ?? 0);
+        })
+        .slice(0, 16);
+
+      // Enrich top 6 matches with full credits/trailers/providers for instant Play & rich badges
+      const topToEnrich = ranked.slice(0, 6);
+      const enrichedTop = await mapWithConcurrency(topToEnrich, 5, async (entry, idx) => {
+        const isSeriesItem = entry.mediaType === 'SERIES';
+        const detail = await tmdbFetch<TmdbMediaRaw>(
+          isSeriesItem ? `/tv/${entry.raw.id}` : `/movie/${entry.raw.id}`,
+          {
+            append_to_response: 'credits,videos,watch/providers,images',
+            include_image_language: 'en,xx,null',
+          },
+          budget
+        );
+        return mapTmdbMedia(detail ?? entry.raw, entry.mediaType, region, idx);
+      });
+
+      const restMapped = ranked
+        .slice(6)
+        .map((entry, idx) => mapTmdbMedia(entry.raw, entry.mediaType, region, idx + 6));
+
+      return [...enrichedTop, ...restMapped];
+    }
+  }
+
+  // Fallback across curated catalog
+  return CURATED_MOVIES.map((entry) => hydrateCuratedMovie(entry, region)).filter((m) => {
+    if (mediaFilter !== 'ALL' && m.mediaType !== mediaFilter) return false;
+    return (
+      m.title.toLowerCase().includes(normalizedQuery) ||
+      m.director.toLowerCase().includes(normalizedQuery) ||
+      m.overview.toLowerCase().includes(normalizedQuery) ||
+      m.genres.some((g) => g.name.toLowerCase().includes(normalizedQuery)) ||
+      m.cast.some((c) => c.name.toLowerCase().includes(normalizedQuery))
+    );
+  });
 }

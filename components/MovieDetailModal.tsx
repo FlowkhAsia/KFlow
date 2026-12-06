@@ -258,11 +258,12 @@ export default function MovieDetailModal({
   useEffect(() => {
     let cancelled = false;
     const seed = initialMovieRef.current;
-    const alreadyHasSeriesEpisodes =
-      seed.mediaType !== 'SERIES' ||
-      (Boolean(seed.seasons && seed.seasons.length > 0) && Boolean(seed.initialSeason));
+    const alreadyHydrated =
+      seed.cast.length > 0 &&
+      (seed.mediaType !== 'SERIES' ||
+        (Boolean(seed.seasons && seed.seasons.length > 0) && Boolean(seed.initialSeason)));
 
-    if (alreadyHasSeriesEpisodes) {
+    if (alreadyHydrated) {
       setCachedMovieDetail(seed);
       scrollContainerRef.current?.scrollTo({ top: 0 });
       return;

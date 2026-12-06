@@ -2,7 +2,7 @@
 
 import { ChevronDown, Film } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   CLIENT_STREAMING_PAGE_QUERY,
   fetchMovieDetailCached,
@@ -175,6 +175,25 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
   const handleRecordTrace = useCallback((trace: GraphQLTrace) => {
     setLatestTrace(trace);
   }, []);
+
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsSearchOpen((prev) => !prev);
+        return;
+      }
+      if (e.key === '/' && !isSearchOpen && !selectedMovie && !playingTarget && !isInspectorOpen) {
+        const activeTag = document.activeElement?.tagName.toLowerCase();
+        if (activeTag !== 'input' && activeTag !== 'textarea' && activeTag !== 'select') {
+          e.preventDefault();
+          setIsSearchOpen(true);
+        }
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, [isSearchOpen, selectedMovie, playingTarget, isInspectorOpen]);
 
   const fetchCatalogViaGraphQL = useCallback(
     async (params: {
@@ -860,9 +879,11 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
       {isSearchOpen && (
         <SearchModal
           initialMovies={catalog.movies}
+          watchlistSet={watchlistSet}
           onClose={() => setIsSearchOpen(false)}
           onSelectMovie={(m) => setSelectedMovie(m)}
           onPlayMovie={(m) => setPlayingTarget({ movie: m })}
+          onToggleWatchlist={handleToggleWatchlist}
           onTrace={handleRecordTrace}
         />
       )}

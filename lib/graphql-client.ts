@@ -423,6 +423,77 @@ export const CLIENT_STREAMING_PAGE_QUERY = /* GraphQL */ `
   }
 `;
 
+export const CLIENT_SEARCH_QUERY = /* GraphQL */ `
+  query SearchCatalog($query: String!, $mediaType: String = "ALL", $region: String = "ALL") {
+    search(query: $query, mediaType: $mediaType, region: $region) {
+      id
+      tmdbId
+      mediaType
+      seasonsCount
+      episodesCount
+      title
+      tagline
+      overview
+      releaseDate
+      releaseYear
+      runtimeMinutes
+      voteAverage
+      voteCount
+      popularity
+      certification
+      director
+      cinematographer
+      language
+      quality
+      posterUrl
+      cleanPosterUrl
+      backdropUrl
+      logoUrl
+      posterTheme {
+        bgFrom
+        bgTo
+        accent
+        ink
+        motif
+      }
+      genres {
+        id
+        name
+        slug
+      }
+      watchAvailability {
+        region
+        link
+        flatrate {
+          providerId
+          providerName
+          tier
+          shortCode
+        }
+        rent {
+          providerId
+          providerName
+          tier
+          shortCode
+        }
+        buy {
+          providerId
+          providerName
+          tier
+          shortCode
+        }
+      }
+      videos {
+        id
+        name
+        key
+        site
+        type
+      }
+    }
+  }
+`;
+
 export const CLIENT_MOVIE_DETAIL_QUERY = /* GraphQL */ `
   query GetMovieDetail($id: ID!, $region: String = "ALL") {
     movie(id: $id, region: $region) {
@@ -704,13 +775,15 @@ export function prefetchTvSeason(seriesId: string, seasonNumber: number): void {
 export async function runGraphQLRequest<T>(
   query: string,
   variables: Record<string, unknown>,
-  operationName: string
+  operationName: string,
+  signal?: AbortSignal
 ): Promise<{ data: T; trace: GraphQLTrace }> {
   const started = performance.now();
   const res = await fetch('/api/graphql', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ query, variables, operationName }),
+    signal,
   });
 
   const json = (await res.json()) as { data?: T; errors?: { message: string }[] };
