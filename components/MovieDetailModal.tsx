@@ -13,10 +13,11 @@ import {
   MoreHorizontal,
   Play,
   Plus,
+  Star,
   X,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   fetchMovieDetailCached,
@@ -224,10 +225,13 @@ export default function MovieDetailModal({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const seasonMenuRef = useRef<HTMLDivElement | null>(null);
   const episodeMenuRef = useRef<HTMLDivElement | null>(null);
+  const overviewRef = useRef<HTMLParagraphElement | null>(null);
   const resolvedInitial = getCachedMovieDetail(initialMovie.id) ?? initialMovie;
   const initialMovieRef = useRef<Movie>(resolvedInitial);
   const [movie, setMovie] = useState<Movie>(resolvedInitial);
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
+  const [expandedOverviewMovieId, setExpandedOverviewMovieId] = useState<string | null>(null);
+  const [hasOverviewOverflow, setHasOverviewOverflow] = useState(false);
   const [backdropError, setBackdropError] = useState(false);
   const [failedCast, setFailedCast] = useState<Record<string, boolean>>({});
   const [failedEpisodeStills, setFailedEpisodeStills] = useState<Record<number, boolean>>({});
@@ -254,6 +258,25 @@ export default function MovieDetailModal({
     top: number;
     right: number;
   } | null>(null);
+  const isOverviewExpanded = expandedOverviewMovieId === movie.id;
+
+  useEffect(() => {
+    const el = overviewRef.current;
+    if (!el || isOverviewExpanded) return;
+
+    const measure = () => {
+      setHasOverviewOverflow(el.scrollHeight > el.clientHeight + 4);
+    };
+
+    const frame = window.requestAnimationFrame(measure);
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [movie.id, movie.overview, isOverviewExpanded]);
 
   useEffect(() => {
     let cancelled = false;
@@ -498,53 +521,56 @@ export default function MovieDetailModal({
 
       {/* Full-Screen Edge-to-Edge Apple TV+ Cinema Hero */}
       <section className="relative flex min-h-[68vh] w-full items-end overflow-hidden bg-[#141414] md:min-h-[76vh] xl:min-h-[80vh]">
-        {movie.backdropUrl && !backdropError ? (
-          <Image
-            src={movie.backdropUrl}
-            alt={`${movie.title} cinema backdrop`}
-            fill
-            priority
-            sizes="100vw"
-            referrerPolicy="no-referrer"
-            onError={() => setBackdropError(true)}
-            className="object-cover object-center"
-          />
-        ) : (
-          <div
-            className="absolute inset-0"
-            style={{
-              background: `radial-gradient(circle at 72% 30%, ${movie.posterTheme.accent}38 0%, ${movie.posterTheme.bgTo} 55%, #141414 100%)`,
-            }}
-          />
-        )}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[62vh] min-h-[440px] overflow-hidden sm:inset-0 sm:h-full">
+          {movie.backdropUrl && !backdropError ? (
+            <Image
+              src={movie.backdropUrl}
+              alt={`${movie.title} cinema backdrop`}
+              fill
+              priority
+              sizes="100vw"
+              referrerPolicy="no-referrer"
+              onError={() => setBackdropError(true)}
+              className="object-cover object-[center_20%] sm:object-center"
+            />
+          ) : (
+            <div
+              className="absolute inset-0"
+              style={{
+                background: `radial-gradient(circle at 72% 30%, ${movie.posterTheme.accent}38 0%, ${movie.posterTheme.bgTo} 55%, #141414 100%)`,
+              }}
+            />
+          )}
 
-        {/* Cinematic Gradient Scrims */}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#141414] via-[#141414]/65 to-transparent" />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#141414] via-[#141414]/35 to-black/45" />
+          {/* Cinematic Gradient Scrims */}
+          <div className="pointer-events-none absolute inset-0 hidden bg-gradient-to-r from-[#141414] via-[#141414]/65 to-transparent sm:block" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#141414] via-[#141414]/55 via-35% to-black/30 sm:via-[#141414]/35 sm:to-black/45" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#141414] to-transparent sm:hidden" />
+        </div>
 
         {/* Hero Foreground Container */}
-        <div className="relative z-10 mx-auto w-full max-w-[1800px] px-4 pb-12 pt-28 sm:px-7 md:px-10 md:pb-16 lg:px-12 xl:px-14 2xl:px-16">
+        <div className="relative z-10 mx-auto w-full max-w-[1800px] px-4 pb-10 pt-[35vh] sm:px-7 sm:pb-12 sm:pt-28 md:px-10 md:pb-16 lg:px-12 xl:px-14 2xl:px-16">
           <div className="grid gap-8 lg:grid-cols-[1.35fr_1fr] lg:items-end">
-            <div className="flex flex-col">
-              <p className="mb-3 text-xs font-semibold tracking-widest uppercase text-[#E5E5E5]">
-                <span className="text-[#E50914] font-bold">K</span>{' '}
+            <div className="flex flex-col items-center text-center sm:items-start sm:text-left">
+              <p className="mb-2.5 text-[11px] font-semibold tracking-[0.22em] uppercase text-white/85 sm:mb-3">
+                <span className="font-bold text-[#E50914]">K</span>{' '}
                 {isSeries ? 'SERIES' : 'FILM'}
               </p>
 
-              <MovieTitleLogo key={movie.id} movie={movie} size="hero" />
+              <MovieTitleLogo key={movie.id} movie={movie} size="hero" align="responsive-center" />
 
               {movie.tagline && (
-                <p className="mt-3 text-sm font-medium text-white/80 md:text-base">
+                <p className="mt-2.5 max-w-xl text-sm font-medium italic text-white/70 sm:text-[15px]">
                   {movie.tagline}
                 </p>
               )}
 
-              {/* Apple TV+ Pill Action Controls */}
-              <div className="mt-6 flex flex-wrap items-center gap-3">
+              {/* Apple TV Liquid Glass Action Controls */}
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-3 sm:mt-6 sm:justify-start">
                 <button
                   type="button"
                   onClick={() => onWatch(movie)}
-                  className="inline-flex h-12 items-center gap-2.5 rounded-full bg-white px-7 text-[15px] font-semibold text-[#111111] shadow-[0_8px_28px_rgba(0,0,0,0.45)] transition-all duration-150 hover:bg-white/90 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap sm:h-auto sm:px-8 sm:py-3.5"
+                  className="inline-flex h-12 items-center gap-2.5 rounded-full bg-white px-7 text-[15px] font-semibold tracking-[-0.01em] text-[#0A0A0C] shadow-[0_12px_32px_rgba(0,0,0,0.45)] transition-all duration-150 hover:bg-white/92 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap sm:px-8"
                 >
                   <Play className="h-4 w-4 fill-current" aria-hidden="true" />
                   <span>{hasTrailer ? 'Play / Trailer' : 'Play'}</span>
@@ -555,7 +581,7 @@ export default function MovieDetailModal({
                   onClick={() => onToggleWatchlist(movie.id)}
                   aria-pressed={isInWatchlist}
                   aria-label={isInWatchlist ? 'In My List' : 'Add to My List'}
-                  className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-white/14 text-[15px] font-medium text-white backdrop-blur-xl ring-1 ring-inset ring-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-white/24 hover:ring-white/38 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 sm:h-auto sm:w-auto sm:gap-2 sm:px-6 sm:py-3.5"
+                  className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-white/[0.14] text-[15px] font-medium text-white backdrop-blur-2xl ring-1 ring-inset ring-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_10px_28px_rgba(0,0,0,0.35)] transition-all duration-150 hover:bg-white/[0.22] hover:ring-white/40 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 sm:w-auto sm:gap-2 sm:px-6"
                 >
                   {isInWatchlist ? (
                     <>
@@ -571,9 +597,72 @@ export default function MovieDetailModal({
                 </button>
               </div>
 
-              <p className="mt-6 max-w-2xl text-sm leading-relaxed text-[#E5E5E5] md:text-base">
-                {movie.overview}
-              </p>
+              {/* Genres · Year · Rating · Spec Badges (Below Play Button) */}
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 text-[13px] font-medium text-white/80 sm:mt-6 sm:justify-start">
+                {movie.genres.slice(0, 2).map((g) => (
+                  <Fragment key={g.id}>
+                    <span>{g.name}</span>
+                    <span aria-hidden="true" className="text-white/35">
+                      &middot;
+                    </span>
+                  </Fragment>
+                ))}
+                <span className="font-mono-tabular">{movie.releaseYear}</span>
+                <span aria-hidden="true" className="text-white/35">
+                  &middot;
+                </span>
+                <span className="inline-flex items-center gap-1 font-mono-tabular text-white">
+                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+                  {movie.voteAverage.toFixed(1)}
+                </span>
+                {movie.certification && (
+                  <span className="rounded-[4px] border border-white/30 bg-white/[0.06] px-1.5 py-[1px] text-[10px] font-semibold tracking-wider text-white/90">
+                    {movie.certification}
+                  </span>
+                )}
+                <span className="rounded-[4px] border border-white/30 bg-white/[0.06] px-1.5 py-[1px] text-[10px] font-semibold tracking-wider text-white/90">
+                  4K
+                </span>
+                <span className="rounded-[4px] border border-white/30 bg-white/[0.06] px-1.5 py-[1px] text-[10px] font-semibold tracking-wider text-white/90">
+                  HDR10
+                </span>
+              </div>
+
+              <div className="relative mt-4 w-full max-w-xl">
+                <p
+                  ref={overviewRef}
+                  className={`text-sm leading-[1.6] text-white/85 md:text-[15px] ${
+                    isOverviewExpanded
+                      ? ''
+                      : 'max-h-[3.2em] overflow-hidden sm:max-h-none sm:overflow-visible'
+                  }`}
+                >
+                  {movie.overview}
+                </p>
+                {hasOverviewOverflow && !isOverviewExpanded && (
+                  <button
+                    type="button"
+                    onClick={() => setExpandedOverviewMovieId(movie.id)}
+                    aria-expanded={false}
+                    className="absolute bottom-0 right-0 inline-flex items-center bg-gradient-to-l from-[#141414] via-[#141414]/95 via-65% to-transparent pl-8 text-sm font-semibold leading-[1.6] text-white transition-colors hover:text-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:hidden"
+                  >
+                    <span aria-hidden="true" className="mr-1 text-white/75">
+                      &hellip;
+                    </span>
+                    <span>More</span>
+                  </button>
+                )}
+                {isOverviewExpanded && (
+                  <button
+                    type="button"
+                    onClick={() => setExpandedOverviewMovieId(null)}
+                    aria-expanded={true}
+                    className="mt-1 inline-flex items-center text-[13px] font-semibold tracking-wide text-white transition-colors hover:text-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:hidden"
+                  >
+                    Less
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Right Metadata Summary Card & Production Logos (Apple TV+ Style) */}
