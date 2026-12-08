@@ -282,7 +282,7 @@ export default function MovieDetailModal({
     let cancelled = false;
     const seed = initialMovieRef.current;
     const alreadyHydrated =
-      seed.cast.length > 0 &&
+      (seed.cast?.length ?? 0) > 0 &&
       (seed.mediaType !== 'SERIES' ||
         (Boolean(seed.seasons && seed.seasons.length > 0) && Boolean(seed.initialSeason)));
 
@@ -484,7 +484,7 @@ export default function MovieDetailModal({
         movie.episodesCount ? ` · ${movie.episodesCount} Episodes` : ''
       }`
     : `${movie.runtimeMinutes}m`;
-  const hasTrailer = movie.videos.some((v) => v.site === 'YouTube' && v.key);
+  const hasTrailer = (movie.videos ?? []).some((v) => v.site === 'YouTube' && v.key);
 
   return (
     <motion.div
@@ -599,7 +599,7 @@ export default function MovieDetailModal({
 
               {/* Genres · Year · Rating · Spec Badges (Below Play Button) */}
               <div className="mt-5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 text-[13px] font-medium text-white/80 sm:mt-6 sm:justify-start">
-                {movie.genres.slice(0, 2).map((g) => (
+                {(movie.genres ?? []).slice(0, 2).map((g) => (
                   <Fragment key={g.id}>
                     <span>{g.name}</span>
                     <span aria-hidden="true" className="text-white/35">
@@ -613,7 +613,7 @@ export default function MovieDetailModal({
                 </span>
                 <span className="inline-flex items-center gap-1 font-mono-tabular text-white">
                   <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
-                  {movie.voteAverage.toFixed(1)}
+                  {(movie.voteAverage ?? 0).toFixed(1)}
                 </span>
                 {movie.certification && (
                   <span className="rounded-[4px] border border-white/30 bg-white/[0.06] px-1.5 py-[1px] text-[10px] font-semibold tracking-wider text-white/90">
@@ -690,14 +690,14 @@ export default function MovieDetailModal({
                 <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
                   <span className="text-[#8E8E93]">Language</span>
                   <span className="text-right font-semibold text-white">
-                    {formatLanguageName(movie.language)}
+                    {formatLanguageName(movie.language ?? 'en')}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
                   <span className="text-[#8E8E93]">Release Date</span>
                   <span className="text-right font-mono-tabular font-semibold text-white">
-                    {formatReleaseDateShort(movie.releaseDate)}
+                    {formatReleaseDateShort(movie.releaseDate ?? '')}
                   </span>
                 </div>
 
@@ -714,7 +714,7 @@ export default function MovieDetailModal({
                       {isSeries ? 'Creator' : 'Director'}
                     </span>
                     <span className="truncate text-right font-semibold text-white">
-                      {movie.director}
+                      {movie.director || '—'}
                     </span>
                   </div>
                 )}
@@ -1048,7 +1048,7 @@ export default function MovieDetailModal({
               )}
             </div>
 
-            {wp.link && (
+            {wp?.link && (
               <a
                 href={wp.link}
                 target="_blank"
@@ -1065,24 +1065,24 @@ export default function MovieDetailModal({
             <div className="rounded-2xl bg-[#1C1C1E] p-5 ring-1 ring-white/10">
               <p className="text-xs font-medium text-[#8E8E93]">Stream</p>
               <p className="mt-1.5 text-sm font-semibold text-white md:text-base">
-                {wp.flatrate.length > 0
-                  ? wp.flatrate.map((p) => p.providerName).join(', ')
+                {(wp?.flatrate?.length ?? 0) > 0
+                  ? (wp?.flatrate ?? []).map((p) => p.providerName).join(', ')
                   : 'Not in subscription flatrate'}
               </p>
             </div>
             <div className="rounded-2xl bg-[#1C1C1E] p-5 ring-1 ring-white/10">
               <p className="text-xs font-medium text-[#8E8E93]">Rent</p>
               <p className="mt-1.5 text-sm font-semibold text-white md:text-base">
-                {wp.rent.length > 0
-                  ? wp.rent.map((p) => p.providerName).join(', ')
+                {(wp?.rent?.length ?? 0) > 0
+                  ? (wp?.rent ?? []).map((p) => p.providerName).join(', ')
                   : 'Unavailable'}
               </p>
             </div>
             <div className="rounded-2xl bg-[#1C1C1E] p-5 ring-1 ring-white/10">
               <p className="text-xs font-medium text-[#8E8E93]">Buy</p>
               <p className="mt-1.5 text-sm font-semibold text-white md:text-base">
-                {wp.buy.length > 0
-                  ? wp.buy.map((p) => p.providerName).join(', ')
+                {(wp?.buy?.length ?? 0) > 0
+                  ? (wp?.buy ?? []).map((p) => p.providerName).join(', ')
                   : 'Unavailable'}
               </p>
             </div>
@@ -1090,9 +1090,9 @@ export default function MovieDetailModal({
         </section>
 
         {/* Cast & Crew Row (Rectangular Portrait Cards with TMDB Photos + Arrows) */}
-        {movie.cast.length > 0 && (
-          <DetailScrollRow title="Cast & Crew" itemCount={movie.cast.length}>
-            {movie.cast.map((member) => {
+        {(movie.cast?.length ?? 0) > 0 && (
+          <DetailScrollRow title="Cast & Crew" itemCount={movie.cast?.length ?? 0}>
+            {(movie.cast ?? []).map((member) => {
               const castKey = `${member.id}-${member.name}`;
               const showPhoto = Boolean(member.profileUrl && !failedCast[castKey]);
               return (
@@ -1132,14 +1132,14 @@ export default function MovieDetailModal({
         )}
 
         {/* Related / More Like This Row (TMDB Recommendations + Standard Poster Size + Arrows) */}
-        {movie.similar.length > 0 && (
+        {(movie.similar?.length ?? 0) > 0 && (
           <DetailScrollRow
             id="detail-related-section"
             title="Related"
             subtitle={`If you liked ${movie.title}, you might also like…`}
-            itemCount={movie.similar.length}
+            itemCount={movie.similar?.length ?? 0}
           >
-            {movie.similar.map((sim) => {
+            {(movie.similar ?? []).map((sim) => {
               const simIsSeries = sim.mediaType === 'SERIES';
               return (
                 <button

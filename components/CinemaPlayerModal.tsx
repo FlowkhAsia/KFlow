@@ -41,7 +41,7 @@ export default function CinemaPlayerModal({
   const runtimeMinutes = episode?.runtimeMinutes ?? movie.runtimeMinutes;
   const totalSeconds = Math.max(runtimeMinutes * 60, 120);
 
-  const youtubeVideo = movie.videos.find((v) => v.site === 'YouTube' && v.key);
+  const youtubeVideo = (movie.videos ?? []).find((v) => v.site === 'YouTube' && v.key);
   const [playerMode, setPlayerMode] = useState<'stream' | 'trailer'>(
     episode ? 'stream' : youtubeVideo ? 'trailer' : 'stream'
   );
@@ -62,15 +62,15 @@ export default function CinemaPlayerModal({
   const subtitleLines = episode
     ? [
         `Season ${episode.seasonNumber}, Episode ${episode.episodeNumber} — ${episode.name}`,
-        episode.overview || movie.overview.split('.')[0] + '.',
+        episode.overview || `${(movie.overview ?? '').split('.')[0]}.`,
         `${movie.title} · Principal Photography in ${movie.language}.`,
-        `Now streaming in ${quality} via ${movie.watchAvailability.flatrate[0]?.providerName ?? 'KFLOW Master'}.`,
+        `Now streaming in ${quality} via ${movie.watchAvailability?.flatrate?.[0]?.providerName ?? 'KFLOW Master'}.`,
       ]
     : [
         movie.tagline || 'Opening sequence in 24fps.',
         `${movie.director} — Principal Photography in ${movie.language}.`,
-        movie.overview.split('.')[0] + '.',
-        `Now streaming in ${quality} via ${movie.watchAvailability.flatrate[0]?.providerName ?? 'KFLOW Master'}.`,
+        `${(movie.overview ?? '').split('.')[0]}.`,
+        `Now streaming in ${quality} via ${movie.watchAvailability?.flatrate?.[0]?.providerName ?? 'KFLOW Master'}.`,
       ];
 
   const activeSubtitle =
