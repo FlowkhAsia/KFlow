@@ -280,9 +280,9 @@ export default function HeroSpotlight({
       </div>
 
       {/* Aligned Container Matching TopNav & MovieRow Gutters */}
-      <div className="relative z-10 mx-auto flex min-h-[470px] max-w-[1800px] flex-col justify-end px-4 pb-10 pt-24 sm:min-h-[540px] sm:px-7 sm:pb-16 sm:pt-28 md:min-h-[600px] md:px-10 md:pb-20 lg:min-h-[650px] lg:px-12 lg:pb-24 xl:min-h-[700px] xl:px-14 2xl:min-h-[740px] 2xl:px-16">
+      <div className="relative z-10 mx-auto flex min-h-[470px] max-w-[1800px] flex-col justify-end px-4 pb-16 pt-24 sm:min-h-[540px] sm:px-7 sm:pb-20 sm:pt-28 md:min-h-[600px] md:px-10 md:pb-24 lg:min-h-[650px] lg:px-12 lg:pb-28 xl:min-h-[700px] xl:px-14 2xl:min-h-[740px] 2xl:px-16">
         <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end sm:gap-6">
-          <div className="flex w-full max-w-2xl flex-col items-center text-center sm:items-start sm:text-left xl:max-w-3xl">
+          <div className="flex w-full max-w-2xl flex-col items-center pb-1 text-center sm:items-start sm:pb-3 sm:text-left md:pb-4 xl:max-w-3xl">
             <AnimatePresence mode="wait">
               <motion.div
                 key={`meta-${movie.id}`}
@@ -399,16 +399,17 @@ export default function HeroSpotlight({
             </div>
           </div>
 
-          {/* Right Edge on Desktop / Centered on Mobile: Frosted Slide Progress Pills */}
+          {/* Right Edge on Desktop / Centered on Mobile: Apple TV Slide Progress Indicators */}
           {slides.length > 1 && (
             <div className="flex items-center justify-center sm:justify-end sm:pb-1">
               <div
                 role="tablist"
                 aria-label="Hero slider slides"
-                className="flex items-center gap-1.5 rounded-full bg-black/35 px-2.5 py-1.5 backdrop-blur-md ring-1 ring-white/12"
+                className="flex items-center gap-2 py-1"
               >
                 {slides.map((slide, idx) => {
                   const isActive = idx === safeIndex;
+                  const isCompleted = idx < safeIndex;
                   return (
                     <button
                       key={slide.id}
@@ -417,8 +418,12 @@ export default function HeroSpotlight({
                       aria-selected={isActive}
                       aria-label={`Show ${slide.title}`}
                       onClick={() => setActiveIndex(idx)}
-                      className={`relative h-1.5 overflow-hidden rounded-full transition-all duration-300 ${
-                        isActive ? 'w-8 bg-white/25' : 'w-2 bg-white/30 hover:bg-white/60'
+                      className={`relative h-2 overflow-hidden rounded-full shadow-[0_1px_3px_rgba(0,0,0,0.35)] transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+                        isActive
+                          ? 'w-7 bg-white/35'
+                          : isCompleted
+                            ? 'w-2 bg-white hover:bg-white/90'
+                            : 'w-2 bg-white/35 hover:bg-white/60'
                       }`}
                     >
                       {isActive && (
@@ -435,7 +440,7 @@ export default function HeroSpotlight({
                                 : SLIDE_DURATION_MS / 1000,
                             ease: 'linear',
                           }}
-                          className="absolute inset-0 origin-left rounded-full bg-white"
+                          className="absolute inset-y-0 left-0 w-full origin-left bg-white"
                         />
                       )}
                     </button>

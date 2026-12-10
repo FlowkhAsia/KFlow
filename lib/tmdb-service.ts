@@ -39,10 +39,11 @@ function getTmdbAuth(): { header?: string; queryParam?: string } | null {
   return { queryParam: raw };
 }
 
-const TMDB_CACHE_TTL_MS = 5 * 60 * 1000;
+const TMDB_CACHE_TTL_MS = 15 * 60 * 1000;
 const TMDB_CACHE_MAX_ENTRIES = 250;
 const tmdbResponseCache = new Map<string, { expiresAt: number; data: unknown }>();
 const inflightTmdbRequests = new Map<string, Promise<unknown>>();
+const homePageCache = new Map<string, { expiresAt: number; payload: StreamingPagePayload }>();
 
 interface SubrequestBudget {
   used: number;
@@ -117,7 +118,7 @@ async function tmdbFetch<T>(
           ...(auth.header ? { Authorization: auth.header } : {}),
         },
         signal: AbortSignal.timeout(6000),
-        next: { revalidate: 300 },
+        next: { revalidate: 900 },
       });
       if (!res.ok) return null;
       const json = (await res.json()) as T;
@@ -1032,163 +1033,116 @@ async function resolveNetworks(): Promise<Network[]> {
   }));
 }
 
-const HOME_NETWORK_SLUGS = [
-  'apple-tv-plus',
-  'hbo',
-  'prime-video',
-  'netflix',
-  'disney-plus',
-  'hulu',
-  'paramount-plus',
-] as const;
+interface ShowcasePoolInput {
+  topRatedMovies?: TmdbMediaRaw[];
+  trendingMovies?: TmdbMediaRaw[];
+  nowPlayingMovies?: TmdbMediaRaw[];
+  topRatedTv?: TmdbMediaRaw[];
+  trendingTv?: TmdbMediaRaw[];
+}
 
-const LANDSCAPE_NETWORK_SLUGS = new Set<string>(['hbo', 'netflix', 'hulu']);
-
-const cachedHomeNetworkRows = new Map<
-  RegionCode,
-  { expiresAt: number; rows: NetworkShowcaseRow[] }
->();
-
-async function resolveHomeNetworkRows(
-  hasAuth: boolean,
+function buildCuratedShowcaseRows(
   region: RegionCode,
   hydratedById: Map<string, Movie>,
   fallbackPool: Movie[],
-  budget?: SubrequestBudget
-): Promise<NetworkShowcaseRow[]> {
-  if (!hasAuth) {
-    const keywordMap: Record<string, string[]> = {
-      'apple-tv-plus': ['apple tv'],
-      hbo: ['hbo', 'max'],
-      'prime-video': ['prime video', 'amazon'],
-      netflix: ['netflix'],
-      'disney-plus': ['disney'],
-      hulu: ['hulu'],
-      'paramount-plus': ['paramount'],
+  pools?: ShowcasePoolInput
+): NetworkShowcaseRow[] {
+  const combinedMap = new Map<string, Movie>();
+
+  for (const [id, m] of hydratedById.entries()) {
+    if (m.posterUrl || m.backdropUrl) combinedMap.set(id, m);
+  }
+
+  if (pools) {
+    const ingest = (list: TmdbMediaRaw[] | undefined, mediaType: MediaType) => {
+      if (!list) return;
+      for (let idx = 0; idx < list.length; idx++) {
+        const r = list[idx];
+        if (!r || !r.poster_path) continue;
+        const id = mediaType === 'SERIES' ? `tmdb-tv-${r.id}` : `tmdb-${r.id}`;
+        if (combinedMap.has(id)) continue;
+        combinedMap.set(id, mapTmdbMedia(r, mediaType, region, idx));
+      }
     };
 
-    const rows: NetworkShowcaseRow[] = [];
-    for (const slug of HOME_NETWORK_SLUGS) {
-      const config = NETWORK_REGISTRY.find((n) => n.slug === slug);
-      if (!config) continue;
-      const keywords = keywordMap[slug] ?? [config.name.toLowerCase()];
-      const matches = fallbackPool.filter((m) =>
-        m.watchAvailability.flatrate.some((p) => {
-          const lower = p.providerName.toLowerCase();
-          return keywords.some((kw) => lower.includes(kw));
-        })
-      );
-      if (matches.length > 0) {
-        rows.push({
-          slug: config.slug,
-          name: config.name,
-          movies: matches.slice(0, 12),
-        });
-      }
-    }
-    return rows;
+    ingest(pools.topRatedMovies, 'MOVIE');
+    ingest(pools.topRatedTv, 'SERIES');
+    ingest(pools.trendingMovies, 'MOVIE');
+    ingest(pools.trendingTv, 'SERIES');
+    ingest(pools.nowPlayingMovies, 'MOVIE');
   }
 
-  const now = Date.now();
-  const cached = cachedHomeNetworkRows.get(region);
-  if (cached && cached.expiresAt > now) {
-    return cached.rows.map((row) => ({
-      ...row,
-      movies: row.movies.map((m) => hydratedById.get(m.id) ?? m),
-    }));
+  for (const m of fallbackPool) {
+    if (!combinedMap.has(m.id)) combinedMap.set(m.id, m);
   }
 
-  // Phase 1: Fetch all 7 network discover lists first (at concurrency <= 5) so every row is guaranteed to appear
-  const discoveredRows = await mapWithConcurrency(
-    HOME_NETWORK_SLUGS,
-    5,
-    async (slug): Promise<NetworkShowcaseRow | null> => {
-      const config = NETWORK_REGISTRY.find((n) => n.slug === slug);
-      if (!config) return null;
-      const isLandscape = LANDSCAPE_NETWORK_SLUGS.has(slug);
+  const allPool = Array.from(combinedMap.values());
+  const usedIds = new Set<string>();
 
-      const res = await tmdbFetch<{ results: TmdbMediaRaw[] }>(
-        '/discover/tv',
-        {
-          with_networks: config.discoverNetworks,
-          without_genres: '10767,10763,10766,10764',
-          'vote_count.gte': '30',
-          sort_by: 'popularity.desc',
-          include_adult: 'false',
-          language: 'en-US',
-          page: '1',
-        },
-        budget
-      );
-
-      const items = (res?.results ?? [])
-        .filter((r) =>
-          isLandscape
-            ? Boolean(r.backdrop_path && (r.poster_path || r.backdrop_path))
-            : Boolean(r.poster_path || r.backdrop_path)
-        )
-        .slice(0, 12)
-        .map((r, idx) => {
-          const id = `tmdb-tv-${r.id}`;
-          return hydratedById.get(id) ?? mapTmdbMedia(r, 'SERIES', region, idx);
-        });
-
-      if (items.length === 0) return null;
-      return {
-        slug: config.slug,
-        name: config.name,
-        movies: items,
-      };
+  const pickRow = (
+    slug: string,
+    name: string,
+    predicate: (m: Movie) => boolean,
+    sortFn?: (a: Movie, b: Movie) => number
+  ): NetworkShowcaseRow | null => {
+    const primary = allPool.filter((m) => predicate(m) && !usedIds.has(m.id));
+    const secondary = allPool.filter((m) => predicate(m) && usedIds.has(m.id));
+    if (sortFn) {
+      primary.sort(sortFn);
+      secondary.sort(sortFn);
     }
-  );
+    const chosen = [...primary, ...secondary].slice(0, 12);
+    if (chosen.length === 0) return null;
+    for (const m of chosen) usedIds.add(m.id);
+    return { slug, name, movies: chosen };
+  };
 
-  const rows = discoveredRows.filter((r): r is NetworkShowcaseRow => Boolean(r));
+  const definitions: {
+    slug: string;
+    name: string;
+    predicate: (m: Movie) => boolean;
+    sortFn?: (a: Movie, b: Movie) => number;
+  }[] = [
+    {
+      slug: 'critically-acclaimed',
+      name: 'Critically Acclaimed',
+      predicate: (m) => m.voteAverage >= 7.6,
+      sortFn: (a, b) => b.voteAverage - a.voteAverage,
+    },
+    {
+      slug: 'action-sci-fi',
+      name: 'Action & Sci-Fi',
+      predicate: (m) =>
+        m.genres.some((g) => g.slug === 'action' || g.slug === 'adventure' || g.slug === 'sci-fi'),
+      sortFn: (a, b) => b.popularity - a.popularity,
+    },
+    {
+      slug: 'thrillers-mystery',
+      name: 'Thrillers & Mystery',
+      predicate: (m) =>
+        m.genres.some((g) => g.slug === 'thriller' || g.slug === 'crime' || g.slug === 'mystery'),
+      sortFn: (a, b) => b.popularity - a.popularity,
+    },
+    {
+      slug: 'acclaimed-drama',
+      name: 'Acclaimed Drama',
+      predicate: (m) =>
+        m.genres.some((g) => g.slug === 'drama' || g.slug === 'history' || g.slug === 'war'),
+      sortFn: (a, b) => b.voteAverage - a.voteAverage,
+    },
+    {
+      slug: 'comedy-animation',
+      name: 'Comedy & Animation',
+      predicate: (m) =>
+        m.genres.some((g) => g.slug === 'comedy' || g.slug === 'animation' || g.slug === 'family'),
+      sortFn: (a, b) => b.popularity - a.popularity,
+    },
+  ];
 
-  // Phase 2: Round-robin title-logo enrichment for landscape network rows within remaining subrequest budget
-  const landscapeRows = rows.filter((r) => LANDSCAPE_NETWORK_SLUGS.has(r.slug));
-  const logoFetchTargets: { rowIdx: number; itemIdx: number; tmdbId: number }[] = [];
-  const maxItems = Math.max(0, ...landscapeRows.map((r) => r.movies.length));
-  for (let itemIdx = 0; itemIdx < maxItems; itemIdx++) {
-    for (let rowIdx = 0; rowIdx < landscapeRows.length; rowIdx++) {
-      const item = landscapeRows[rowIdx]?.movies[itemIdx];
-      if (item && !item.logoUrl) {
-        logoFetchTargets.push({ rowIdx, itemIdx, tmdbId: item.tmdbId });
-      }
-    }
-  }
-
-  if (logoFetchTargets.length > 0 && (!budget || budget.used < budget.limit)) {
-    const remainingBudget = budget ? Math.max(0, budget.limit - budget.used) : logoFetchTargets.length;
-    const targetsInBudget = logoFetchTargets.slice(0, remainingBudget);
-
-    const logoResults = await mapWithConcurrency(targetsInBudget, 5, async (target) => {
-      const imgs = await tmdbFetch<{ logos?: TmdbLogoRaw[] }>(
-        `/tv/${target.tmdbId}/images`,
-        { include_image_language: 'en,xx,null' },
-        budget
-      );
-      return {
-        ...target,
-        logoUrl: pickBestLogoUrl(imgs?.logos),
-      };
-    });
-
-    for (const res of logoResults) {
-      if (res.logoUrl) {
-        const targetRow = landscapeRows[res.rowIdx];
-        const targetMovie = targetRow?.movies[res.itemIdx];
-        if (targetMovie) {
-          targetRow.movies[res.itemIdx] = { ...targetMovie, logoUrl: res.logoUrl };
-        }
-      }
-    }
-  }
-
-  if (rows.length > 0) {
-    cachedHomeNetworkRows.set(region, {
-      expiresAt: Date.now() + 15 * 60 * 1000,
-      rows,
-    });
+  const rows: NetworkShowcaseRow[] = [];
+  for (const def of definitions) {
+    const row = pickRow(def.slug, def.name, def.predicate, def.sortFn);
+    if (row) rows.push(row);
   }
   return rows;
 }
@@ -1237,11 +1191,23 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
     (!providerFilter || providerFilter === 'all');
 
   const auth = getTmdbAuth();
+  const homeCacheKey = isUnfilteredHome ? `${region}:${sortBy}` : '';
+  if (auth && homeCacheKey) {
+    const cachedHome = homePageCache.get(homeCacheKey);
+    if (cachedHome && cachedHome.expiresAt > Date.now()) {
+      return {
+        ...cachedHome.payload,
+        resolvedInMs: Number((performance.now() - start).toFixed(2)),
+      };
+    }
+  }
+
   const budget: SubrequestBudget = { used: 0, limit: 44 };
   const studiosPromise = resolveStudios();
   const networksPromise = resolveNetworks();
   if (auth) {
     const candidates: { id: number; mediaType: MediaType }[] = [];
+    let showcasePools: ShowcasePoolInput | undefined;
 
     if (searchQuery) {
       const searchRes = await tmdbFetch<{ results: TmdbMediaRaw[] }>(
@@ -1318,34 +1284,51 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
         if (candidates.length >= 20) break;
       }
     } else {
-      const [trendingMovies, nowPlayingMovies, trendingTv, topRatedTv] = await Promise.all([
-        tmdbFetch<{ results: TmdbMediaRaw[] }>(
-          '/trending/movie/week',
-          { language: 'en-US' },
-          budget
-        ),
-        tmdbFetch<{ results: TmdbMediaRaw[] }>(
-          '/movie/now_playing',
-          {
-            language: 'en-US',
-            page: '1',
-          },
-          budget
-        ),
-        tmdbFetch<{ results: TmdbMediaRaw[] }>(
-          '/trending/tv/week',
-          { language: 'en-US' },
-          budget
-        ),
-        tmdbFetch<{ results: TmdbMediaRaw[] }>(
-          '/tv/top_rated',
-          {
-            language: 'en-US',
-            page: '1',
-          },
-          budget
-        ),
-      ]);
+      const [trendingMovies, nowPlayingMovies, topRatedMovies, trendingTv, topRatedTv] =
+        await Promise.all([
+          tmdbFetch<{ results: TmdbMediaRaw[] }>(
+            '/trending/movie/week',
+            { language: 'en-US' },
+            budget
+          ),
+          tmdbFetch<{ results: TmdbMediaRaw[] }>(
+            '/movie/now_playing',
+            {
+              language: 'en-US',
+              page: '1',
+            },
+            budget
+          ),
+          tmdbFetch<{ results: TmdbMediaRaw[] }>(
+            '/movie/top_rated',
+            {
+              language: 'en-US',
+              page: '1',
+            },
+            budget
+          ),
+          tmdbFetch<{ results: TmdbMediaRaw[] }>(
+            '/trending/tv/week',
+            { language: 'en-US' },
+            budget
+          ),
+          tmdbFetch<{ results: TmdbMediaRaw[] }>(
+            '/tv/top_rated',
+            {
+              language: 'en-US',
+              page: '1',
+            },
+            budget
+          ),
+        ]);
+
+      showcasePools = {
+        topRatedMovies: topRatedMovies?.results ?? [],
+        trendingMovies: trendingMovies?.results ?? [],
+        nowPlayingMovies: nowPlayingMovies?.results ?? [],
+        topRatedTv: topRatedTv?.results ?? [],
+        trendingTv: trendingTv?.results ?? [],
+      };
 
       const moviePool = [
         ...(trendingMovies?.results ?? []).slice(0, 8),
@@ -1449,15 +1432,12 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
         }
 
         const hydratedById = new Map(items.map((m) => [m.id, m]));
-        const [studios, networks, networkRows] = await Promise.all([
-          studiosPromise,
-          networksPromise,
-          isUnfilteredHome
-            ? resolveHomeNetworkRows(true, region, hydratedById, items, budget)
-            : Promise.resolve<NetworkShowcaseRow[]>([]),
-        ]);
+        const [studios, networks] = await Promise.all([studiosPromise, networksPromise]);
+        const networkRows = isUnfilteredHome
+          ? buildCuratedShowcaseRows(region, hydratedById, items, showcasePools)
+          : [];
 
-        return {
+        const livePayload: StreamingPagePayload = {
           featured,
           movies: items,
           totalCount: items.length,
@@ -1470,6 +1450,15 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
           dataSource: 'TMDB_LIVE',
           resolvedInMs: Number((performance.now() - start).toFixed(2)),
         };
+
+        if (homeCacheKey) {
+          homePageCache.set(homeCacheKey, {
+            expiresAt: Date.now() + TMDB_CACHE_TTL_MS,
+            payload: livePayload,
+          });
+        }
+
+        return livePayload;
       }
     }
   }
@@ -1529,13 +1518,10 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
   }
 
   const hydratedById = new Map(allHydrated.map((m) => [m.id, m]));
-  const [studios, networks, networkRows] = await Promise.all([
-    studiosPromise,
-    networksPromise,
-    isUnfilteredHome
-      ? resolveHomeNetworkRows(false, region, hydratedById, allHydrated)
-      : Promise.resolve<NetworkShowcaseRow[]>([]),
-  ]);
+  const [studios, networks] = await Promise.all([studiosPromise, networksPromise]);
+  const networkRows = isUnfilteredHome
+    ? buildCuratedShowcaseRows(region, hydratedById, allHydrated)
+    : [];
 
   return {
     featured: allHydrated[0],

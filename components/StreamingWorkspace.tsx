@@ -35,7 +35,12 @@ interface StreamingWorkspaceProps {
 
 type MediaFilter = 'ALL' | 'MOVIE' | 'SERIES';
 
-const LANDSCAPE_NETWORK_SLUGS = new Set(['hbo', 'netflix', 'hulu']);
+const SHOWCASE_GENRE_MAP: Record<string, string> = {
+  'action-sci-fi': 'action',
+  'thrillers-mystery': 'thriller',
+  'acclaimed-drama': 'drama',
+  'comedy-animation': 'comedy',
+};
 
 const WATCHLIST_STORAGE_KEY = 'kinoframe_watchlist_ids';
 const WATCHLIST_EVENT = 'kinoframe-watchlist-change';
@@ -558,7 +563,7 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
         <section
           ref={catalogRef}
           id="catalog-section"
-          className={`relative z-20 mx-auto max-w-[1800px] pb-16 ${
+          className={`relative z-20 mx-auto max-w-[1800px] pb-3 md:pb-5 ${
             isFilteredGrid ? 'pt-24 md:pt-28' : '-mt-10 md:-mt-12'
           }`}
         >
@@ -672,14 +677,20 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
                   key={row.slug}
                   title={row.name}
                   movies={row.movies}
-                  variant={
-                    LANDSCAPE_NETWORK_SLUGS.has(row.slug) ? 'landscape' : 'poster'
-                  }
+                  variant="poster"
                   watchlistSet={watchlistSet}
                   onSelectMovie={(m) => setSelectedMovie(m)}
                   onPlayMovie={(m) => setPlayingTarget({ movie: m })}
                   onToggleWatchlist={handleToggleWatchlist}
-                  onExploreAll={() => handleNetworkChange(row.slug)}
+                  onExploreAll={() => {
+                    if (row.slug === 'critically-acclaimed') {
+                      handleSortChange('RATING');
+                    } else if (SHOWCASE_GENRE_MAP[row.slug]) {
+                      handleGenreChange(SHOWCASE_GENRE_MAP[row.slug]);
+                    } else {
+                      handleNavigate('popular');
+                    }
+                  }}
                 />
               ))}
             </div>
@@ -830,21 +841,24 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
       </main>
 
       {/* Quiet Footer */}
-      <footer className="border-t border-white/10 bg-[#141414]">
-        <div className="mx-auto flex max-w-[1800px] flex-col justify-between gap-4 px-4 pt-10 pb-24 text-xs text-[#808080] sm:flex-row sm:items-center sm:px-7 md:px-10 md:py-10 lg:px-12 xl:px-14 2xl:px-16">
-          <div className="flex flex-wrap items-center gap-4">
+      <footer className="bg-[#141414]">
+        <div className="mx-auto flex max-w-[1800px] flex-col justify-between gap-2.5 px-4 pt-3 pb-24 text-xs text-[#8E8E93] sm:flex-row sm:items-center sm:px-7 md:px-10 md:pt-4 md:pb-8 lg:px-12 xl:px-14 2xl:px-16">
+          <div className="flex flex-wrap items-center gap-3.5">
             <span className="font-display text-sm font-bold tracking-tight text-[#E50914]">
               KFLOW
+            </span>
+            <span className="text-white/20" aria-hidden="true">
+              ·
             </span>
             <button
               type="button"
               onClick={() => setIsInspectorOpen(true)}
-              className="hover:text-[#E5E5E5] hover:underline"
+              className="transition-colors hover:text-white"
             >
               GraphQL API Explorer
             </button>
           </div>
-          <p>
+          <p className="text-white/45">
             TMDB metadata & global watch providers ·{' '}
             {catalog.dataSource === 'TMDB_LIVE' ? 'Live TMDB Feed' : 'Curated Catalog'}
           </p>
