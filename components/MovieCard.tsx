@@ -222,7 +222,8 @@ export default function MovieCard({
   ) : null;
 
   if (variant === 'landscape') {
-    const landscapeSrc = movie.backdropUrl || movie.posterUrl;
+    const rawLandscapeSrc = movie.backdropUrl || movie.posterUrl;
+    const landscapeSrc = rawLandscapeSrc?.replace('/t/p/w1280/', '/t/p/w780/') ?? null;
     return (
       <article className="group relative flex flex-col">
         <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-[#181818] after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-xl after:ring-1 after:ring-inset after:ring-white/12 after:transition-colors after:duration-150 group-hover:z-20 group-hover:after:ring-white/35">
