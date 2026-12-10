@@ -2,7 +2,6 @@
 
 import Image from 'next/image';
 import {
-  ArrowLeft,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -497,18 +496,8 @@ export default function MovieDetailModal({
       transition={{ duration: 0.2 }}
       className="fixed inset-0 z-50 overflow-y-auto bg-[#141414] text-white"
     >
-      {/* Floating Apple TV+ Navigation Bar */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-30 mx-auto flex max-w-[1800px] items-center justify-between px-4 py-4 sm:px-7 md:px-10 md:py-6 lg:px-12 xl:px-14 2xl:px-16">
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Back to browse"
-          className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-black/45 px-4 py-2 text-sm font-medium text-white backdrop-blur-xl ring-1 ring-inset ring-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-white/20 hover:scale-[1.02] active:scale-[0.97]"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          <span>Back</span>
-        </button>
-
+      {/* Floating Apple TV+ Close Button */}
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-30 mx-auto flex max-w-[1800px] items-center justify-end px-4 py-4 sm:px-7 md:px-10 md:py-6 lg:px-12 xl:px-14 2xl:px-16">
         <button
           type="button"
           onClick={onClose}
