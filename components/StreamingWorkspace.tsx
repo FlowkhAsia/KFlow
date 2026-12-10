@@ -26,6 +26,10 @@ import MovieCard from './MovieCard';
 import MovieDetailModal from './MovieDetailModal';
 import MovieRow from './MovieRow';
 import SearchModal from './SearchModal';
+import SettingsModal, {
+  DEFAULT_PREFERENCES,
+  type UserPreferences,
+} from './SettingsModal';
 import StudioRow from './StudioRow';
 import TopNav, { type NavSection } from './TopNav';
 
@@ -80,6 +84,58 @@ function getWatchlistSnapshot(): string[] {
 
 function getServerWatchlistSnapshot(): string[] {
   return EMPTY_WATCHLIST;
+}
+
+const PREFS_STORAGE_KEY = 'kflow_user_preferences';
+const PREFS_EVENT = 'kflow-preferences-change';
+let cachedRawPrefs: string | null = null;
+let cachedParsedPrefs: UserPreferences = DEFAULT_PREFERENCES;
+
+function subscribePreferences(callback: () => void) {
+  window.addEventListener('storage', callback);
+  window.addEventListener(PREFS_EVENT, callback);
+  return () => {
+    window.removeEventListener('storage', callback);
+    window.removeEventListener(PREFS_EVENT, callback);
+  };
+}
+
+function getPreferencesSnapshot(): UserPreferences {
+  try {
+    const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
+    if (raw === cachedRawPrefs) {
+      return cachedParsedPrefs;
+    }
+    cachedRawPrefs = raw;
+    if (!raw) {
+      cachedParsedPrefs = DEFAULT_PREFERENCES;
+      return DEFAULT_PREFERENCES;
+    }
+    const parsed = JSON.parse(raw) as Partial<UserPreferences>;
+    cachedParsedPrefs = {
+      autoplayHero:
+        typeof parsed.autoplayHero === 'boolean'
+          ? parsed.autoplayHero
+          : DEFAULT_PREFERENCES.autoplayHero,
+      defaultSubtitles:
+        typeof parsed.defaultSubtitles === 'boolean'
+          ? parsed.defaultSubtitles
+          : DEFAULT_PREFERENCES.defaultSubtitles,
+      defaultQuality:
+        parsed.defaultQuality === '1080p' ||
+        parsed.defaultQuality === '720p' ||
+        parsed.defaultQuality === 'Auto'
+          ? parsed.defaultQuality
+          : DEFAULT_PREFERENCES.defaultQuality,
+    };
+    return cachedParsedPrefs;
+  } catch {
+    return DEFAULT_PREFERENCES;
+  }
+}
+
+function getServerPreferencesSnapshot(): UserPreferences {
+  return DEFAULT_PREFERENCES;
 }
 
 interface FilterSelectOption {
@@ -150,6 +206,11 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
     getWatchlistSnapshot,
     getServerWatchlistSnapshot
   );
+  const preferences = useSyncExternalStore(
+    subscribePreferences,
+    getPreferencesSnapshot,
+    getServerPreferencesSnapshot
+  );
   const [isUpdatingCatalog, setIsUpdatingCatalog] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
 
@@ -159,6 +220,7 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
     episode?: Episode | null;
   } | null>(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isInspectorOpen, setIsInspectorOpen] = useState(false);
   const [latestTrace, setLatestTrace] = useState<GraphQLTrace | null>(null);
 
@@ -177,6 +239,24 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
     [watchlistIds]
   );
 
+  const handleClearWatchlist = useCallback(() => {
+    try {
+      window.localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify([]));
+      window.dispatchEvent(new Event(WATCHLIST_EVENT));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const handleUpdatePreferences = useCallback((next: UserPreferences) => {
+    try {
+      window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next));
+      window.dispatchEvent(new Event(PREFS_EVENT));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   const handleRecordTrace = useCallback((trace: GraphQLTrace) => {
     setLatestTrace(trace);
   }, []);
@@ -188,7 +268,14 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
         setIsSearchOpen((prev) => !prev);
         return;
       }
-      if (e.key === '/' && !isSearchOpen && !selectedMovie && !playingTarget && !isInspectorOpen) {
+      if (
+        e.key === '/' &&
+        !isSearchOpen &&
+        !isSettingsOpen &&
+        !selectedMovie &&
+        !playingTarget &&
+        !isInspectorOpen
+      ) {
         const activeTag = document.activeElement?.tagName.toLowerCase();
         if (activeTag !== 'input' && activeTag !== 'textarea' && activeTag !== 'select') {
           e.preventDefault();
@@ -198,7 +285,7 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
     };
     window.addEventListener('keydown', onGlobalKeyDown);
     return () => window.removeEventListener('keydown', onGlobalKeyDown);
-  }, [isSearchOpen, selectedMovie, playingTarget, isInspectorOpen]);
+  }, [isSearchOpen, isSettingsOpen, selectedMovie, playingTarget, isInspectorOpen]);
 
   const fetchCatalogViaGraphQL = useCallback(
     async (params: {
@@ -534,6 +621,8 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
         activeSection={activeNav}
         onNavigate={handleNavigate}
         onOpenSearch={() => setIsSearchOpen(true)}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+        isSettingsOpen={isSettingsOpen}
       />
 
       <main>
@@ -552,7 +641,14 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
                 : [catalog.featured]
             }
             watchlistSet={watchlistSet}
-            isPaused={Boolean(selectedMovie || playingTarget || isSearchOpen || isInspectorOpen)}
+            isPaused={Boolean(
+              selectedMovie ||
+                playingTarget ||
+                isSearchOpen ||
+                isSettingsOpen ||
+                isInspectorOpen ||
+                !preferences.autoplayHero
+            )}
             onWatch={(movie) => setPlayingTarget({ movie })}
             onInspect={(movie) => setSelectedMovie(movie)}
             onToggleWatchlist={handleToggleWatchlist}
@@ -886,6 +982,8 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
         <CinemaPlayerModal
           movie={playingTarget.movie}
           episode={playingTarget.episode}
+          defaultSubtitles={preferences.defaultSubtitles}
+          defaultQuality={preferences.defaultQuality}
           onClose={() => setPlayingTarget(null)}
         />
       )}
@@ -902,6 +1000,17 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
         />
       )}
 
+      {isSettingsOpen && (
+        <SettingsModal
+          preferences={preferences}
+          watchlistCount={watchlistIds.length}
+          onUpdatePreferences={handleUpdatePreferences}
+          onClearWatchlist={handleClearWatchlist}
+          onOpenExplorer={() => setIsInspectorOpen(true)}
+          onClose={() => setIsSettingsOpen(false)}
+        />
+      )}
+
       {isInspectorOpen && (
         <GraphQLInspectorDrawer
           latestTrace={latestTrace}
@@ -909,9 +1018,13 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
         />
       )}
 
-      {!selectedMovie && !playingTarget && !isSearchOpen && !isInspectorOpen && (
-        <MobileFloatingNav activeSection={activeNav} onNavigate={handleNavigate} />
-      )}
+      {!selectedMovie &&
+        !playingTarget &&
+        !isSearchOpen &&
+        !isSettingsOpen &&
+        !isInspectorOpen && (
+          <MobileFloatingNav activeSection={activeNav} onNavigate={handleNavigate} />
+        )}
     </div>
   );
 }

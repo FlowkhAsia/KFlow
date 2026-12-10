@@ -19,6 +19,8 @@ import type { Episode, Movie } from '@/lib/types';
 interface CinemaPlayerModalProps {
   movie: Movie;
   episode?: Episode | null;
+  defaultSubtitles?: boolean;
+  defaultQuality?: 'Auto' | '1080p' | '720p';
   onClose: () => void;
 }
 
@@ -35,6 +37,8 @@ function formatTimecode(seconds: number): string {
 export default function CinemaPlayerModal({
   movie,
   episode = null,
+  defaultSubtitles = true,
+  defaultQuality = 'Auto',
   onClose,
 }: CinemaPlayerModalProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -48,8 +52,8 @@ export default function CinemaPlayerModal({
   const [isPlaying, setIsPlaying] = useState(true);
   const [currentSeconds, setCurrentSeconds] = useState(14);
   const [isMuted, setIsMuted] = useState(false);
-  const [showSubtitles, setShowSubtitles] = useState(true);
-  const [quality, setQuality] = useState<'Auto' | '1080p' | '720p'>('Auto');
+  const [showSubtitles, setShowSubtitles] = useState(defaultSubtitles);
+  const [quality, setQuality] = useState<'Auto' | '1080p' | '720p'>(defaultQuality);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const chapters = [

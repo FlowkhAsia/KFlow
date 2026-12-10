@@ -1,6 +1,6 @@
 'use client';
 
-import { Bookmark, Film, Home, Search, Tv } from 'lucide-react';
+import { Bookmark, Film, Home, Search, Settings, Tv } from 'lucide-react';
 import { motion } from 'motion/react';
 
 export type NavSection = 'discover' | 'series' | 'movies' | 'popular' | 'watchlist';
@@ -9,12 +9,16 @@ interface TopNavProps {
   activeSection: NavSection;
   onNavigate: (section: NavSection) => void;
   onOpenSearch: () => void;
+  onOpenSettings: () => void;
+  isSettingsOpen?: boolean;
 }
 
 export default function TopNav({
   activeSection,
   onNavigate,
   onOpenSearch,
+  onOpenSettings,
+  isSettingsOpen = false,
 }: TopNavProps) {
   const navItems: { id: NavSection; label: string; Icon: typeof Home }[] = [
     { id: 'discover', label: 'Home', Icon: Home },
@@ -85,10 +89,25 @@ export default function TopNav({
           >
             <Search className="h-[17px] w-[17px]" strokeWidth={1.9} aria-hidden="true" />
           </button>
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="Settings"
+            title="Settings"
+            aria-expanded={isSettingsOpen}
+            className={`inline-flex h-[34px] w-[34px] items-center justify-center rounded-full transition-all duration-150 active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+              isSettingsOpen
+                ? 'bg-white text-[#111111] shadow-[0_2px_10px_rgba(0,0,0,0.25)]'
+                : 'text-white/80 hover:bg-white/[0.12] hover:text-white'
+            }`}
+          >
+            <Settings className="h-[17px] w-[17px]" strokeWidth={1.9} aria-hidden="true" />
+          </button>
         </nav>
 
-        {/* Mobile Top Bar Search Action */}
-        <div className="pointer-events-auto flex items-center shrink-0 md:hidden">
+        {/* Mobile Top Bar Search & Settings Actions */}
+        <div className="pointer-events-auto flex items-center gap-2 shrink-0 md:hidden">
           <button
             type="button"
             onClick={onOpenSearch}
@@ -97,6 +116,21 @@ export default function TopNav({
           >
             <Search className="h-3.5 w-3.5 text-white/85" aria-hidden="true" />
             <span>Search</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="Settings"
+            title="Settings"
+            aria-expanded={isSettingsOpen}
+            className={`inline-flex h-10 w-10 items-center justify-center rounded-full backdrop-blur-2xl ring-1 ring-inset shadow-[0_12px_36px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.16)] transition-all duration-150 active:scale-[0.97] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+              isSettingsOpen
+                ? 'bg-white text-[#111111] ring-white/40'
+                : 'bg-[#1C1C1E]/65 text-white/90 ring-white/15 hover:bg-white/20 hover:text-white hover:ring-white/28'
+            }`}
+          >
+            <Settings className="h-[17px] w-[17px]" strokeWidth={1.9} aria-hidden="true" />
           </button>
         </div>
       </div>
