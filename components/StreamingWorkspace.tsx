@@ -177,7 +177,7 @@ function FilterSelectPill({
         aria-label={ariaLabel}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
+        className="absolute inset-0 h-full w-full cursor-pointer appearance-none text-base opacity-0"
       >
         {options.map((opt) => (
           <option key={opt.value} value={opt.value} className="bg-[#141414] text-white">

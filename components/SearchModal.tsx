@@ -264,7 +264,7 @@ export default function SearchModal({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.16 }}
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/82 p-3 pt-10 backdrop-blur-md sm:p-4 sm:pt-16 md:pt-20"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/82 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 backdrop-blur-md touch-manipulation sm:p-4 sm:pt-16 md:pt-20"
       onClick={onClose}
       onKeyDown={handleKeyDown}
     >
@@ -272,11 +272,11 @@ export default function SearchModal({
         initial={{ opacity: 0, y: -10, scale: 0.985 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-        className="w-full max-w-2xl overflow-hidden rounded-2xl border border-white/15 bg-[#18181A]/95 shadow-[0_28px_72px_rgba(0,0,0,0.85)] backdrop-blur-2xl"
+        className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#18181A]/95 shadow-[0_28px_72px_rgba(0,0,0,0.85)] backdrop-blur-2xl sm:max-h-[calc(100dvh-6rem)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Search Input Header */}
-        <div className="border-b border-white/10 px-4 pt-3.5 pb-3 sm:px-5 sm:pt-4">
+        <div className="shrink-0 border-b border-white/10 px-4 pt-3.5 pb-3 sm:px-5 sm:pt-4">
           <div className="flex items-center gap-3">
             {isSearching && trimmedQuery ? (
               <Loader2 className="h-5 w-5 shrink-0 animate-spin text-white/75" aria-hidden="true" />
@@ -286,11 +286,16 @@ export default function SearchModal({
             <input
               ref={inputRef}
               type="text"
+              inputMode="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
               value={queryText}
               onChange={(e) => handleQueryChange(e.target.value)}
               placeholder="Search titles, actors, directors, or genres..."
               aria-label="Search titles, actors, directors, or genres"
-              className="w-full bg-transparent text-sm text-white placeholder:text-[#808080] focus:outline-none sm:text-base"
+              className="w-full bg-transparent text-base leading-normal text-white placeholder:text-[#808080] focus:outline-none"
             />
             {queryText.length > 0 && (
               <button
@@ -349,7 +354,7 @@ export default function SearchModal({
 
         {/* Discovery Chips when Search Box is Empty */}
         {!trimmedQuery && (
-          <div className="border-b border-white/10 bg-white/[0.02] px-4 py-3 sm:px-5">
+          <div className="shrink-0 border-b border-white/10 bg-white/[0.02] px-4 py-3 sm:px-5">
             {recentSearches.length > 0 && (
               <div className="mb-3">
                 <div className="mb-1.5 flex items-center justify-between">
@@ -407,7 +412,7 @@ export default function SearchModal({
         )}
 
         {/* Results Body */}
-        <div className="max-h-[430px] overflow-y-auto divide-y divide-white/8">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain divide-y divide-white/8 sm:max-h-[430px]">
           {!trimmedQuery && results.length > 0 && (
             <div className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-white/45 sm:px-5">
               Trending Right Now
