@@ -1187,7 +1187,9 @@ const DISCOVER_PROVIDER_MAP: Record<string, string> = {
   'apple tv': '350|2',
   'apple tv+': '350|2',
   max: '1899|384',
+  hbo: '1899|384',
   'hbo max': '1899|384',
+  'hbo / max': '1899|384',
   hulu: '15',
   'paramount+': '531',
   'paramount plus': '531',
@@ -1195,6 +1197,21 @@ const DISCOVER_PROVIDER_MAP: Record<string, string> = {
   crunchyroll: '283',
   mubi: '11',
   'criterion channel': '258',
+  fx: '384|15',
+  amc: '526',
+  showtime: '37|531',
+  'amazon video': '10',
+  'google play movies': '3',
+  youtube: '192',
+  vudu: '7',
+  'fandango at home': '7',
+  'microsoft store': '68',
+};
+
+const DISCOVER_TV_NETWORK_BY_SERVICE: Record<string, string> = {
+  fx: '88',
+  amc: '174',
+  showtime: '67',
 };
 
 const BASELINE_FILTER_GENRES: Genre[] = [
@@ -1216,12 +1233,14 @@ const BASELINE_FILTER_GENRES: Genre[] = [
 const BASELINE_PROVIDERS = [
   'Apple TV+',
   'Criterion Channel',
+  'Crunchyroll',
   'Disney+',
   'Hulu',
   'Max',
   'MUBI',
   'Netflix',
   'Paramount+',
+  'Peacock',
   'Prime Video',
 ];
 
@@ -1470,6 +1489,10 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
         providerFilter && providerFilter !== 'all'
           ? DISCOVER_PROVIDER_MAP[providerFilter] ?? null
           : null;
+      const tvNetworkByService =
+        providerFilter && providerFilter !== 'all'
+          ? DISCOVER_TV_NETWORK_BY_SERVICE[providerFilter] ?? null
+          : null;
       const todayIso = new Date().toISOString().slice(0, 10);
       const effectiveMedia: 'ALL' | MediaType =
         matchedNetwork && mediaTypeFilter === 'ALL' ? 'SERIES' : mediaTypeFilter;
@@ -1563,8 +1586,9 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
         }
         if (matchedNetwork) {
           tvParams.with_networks = matchedNetwork.discoverNetworks;
-        }
-        if (tmdbProviderId) {
+        } else if (tvNetworkByService) {
+          tvParams.with_networks = tvNetworkByService;
+        } else if (tmdbProviderId) {
           tvParams.with_watch_providers = tmdbProviderId;
           tvParams.watch_region = region === 'ALL' ? 'US' : region;
         }
@@ -1642,8 +1666,12 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
           if (tmdbProviderId) {
             movieParams.with_watch_providers = tmdbProviderId;
             movieParams.watch_region = region === 'ALL' ? 'US' : region;
-            tvParams.with_watch_providers = tmdbProviderId;
-            tvParams.watch_region = region === 'ALL' ? 'US' : region;
+            if (tvNetworkByService) {
+              tvParams.with_networks = tvNetworkByService;
+            } else {
+              tvParams.with_watch_providers = tmdbProviderId;
+              tvParams.watch_region = region === 'ALL' ? 'US' : region;
+            }
           }
 
           const [movieRes, tvRes] = await Promise.all([

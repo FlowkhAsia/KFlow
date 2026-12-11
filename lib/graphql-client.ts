@@ -931,7 +931,7 @@ export function prefetchCatalogSlice(params: CatalogSliceParams): void {
   if (getCachedCatalogSlice(params) || inflightCatalogSliceRequests.has(key)) {
     return;
   }
-  void fetchCatalogSliceCached(params, 'PrefetchCatalogPage').catch(() => {
+  void fetchCatalogSliceCached(params, 'GetStreamingCatalogFiltered').catch(() => {
     // Ignore background prefetch errors
   });
 }
@@ -993,7 +993,7 @@ export function prefetchMovieDetail(movieId: string): void {
   if (getCachedMovieDetail(movieId) || inflightMovieDetailRequests.has(movieId)) {
     return;
   }
-  void fetchMovieDetailCached(movieId, 'PrefetchMovieDetail').catch(() => {
+  void fetchMovieDetailCached(movieId, 'GetMovieDetail').catch(() => {
     // Ignore background prefetch errors
   });
 }
@@ -1039,7 +1039,7 @@ export function prefetchTvSeason(seriesId: string, seasonNumber: number): void {
   if (tvSeasonCache.has(key) || inflightTvSeasonRequests.has(key)) {
     return;
   }
-  void fetchTvSeasonCached(seriesId, seasonNumber, 'PrefetchTvSeason').catch(() => {
+  void fetchTvSeasonCached(seriesId, seasonNumber, 'GetTvSeason').catch(() => {
     // Ignore background prefetch errors
   });
 }
@@ -1051,10 +1051,18 @@ export async function runGraphQLRequest<T>(
   signal?: AbortSignal
 ): Promise<{ data: T; trace: GraphQLTrace }> {
   const started = performance.now();
+  const declaredOpMatch = /^\s*(?:query|mutation|subscription)\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(
+    query
+  );
+  const wireOperationName = declaredOpMatch?.[1] ?? undefined;
   const res = await fetch('/api/graphql', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query, variables, operationName }),
+    body: JSON.stringify({
+      query,
+      variables,
+      ...(wireOperationName ? { operationName: wireOperationName } : {}),
+    }),
     signal,
   });
 

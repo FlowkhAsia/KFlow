@@ -566,13 +566,14 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
   const handleProviderChange = (nextProvider: string) => {
     const enteringGrid = activeNav === 'watchlist' || activeNav === 'discover';
     setActiveProvider(nextProvider);
+    setActiveNetwork('all');
     if (enteringGrid) setActiveNav('popular');
     void fetchCatalogViaGraphQL({
       mediaType: activeMediaType,
       genre: activeGenre,
       provider: nextProvider,
       studio: activeStudio,
-      network: activeNetwork,
+      network: 'all',
       sortBy,
     });
     if (enteringGrid) {
@@ -888,6 +889,74 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
     [networksList, activeNetwork]
   );
 
+  const unifiedServiceOptions = useMemo(() => {
+    const canonicalize = (raw: string): { value: string; label: string } | null => {
+      const lower = raw.trim().toLowerCase();
+      if (!lower) return null;
+      if (lower.startsWith('netflix')) return { value: 'netflix', label: 'Netflix' };
+      if (lower.startsWith('apple tv')) {
+        return { value: 'apple tv+', label: 'Apple TV+' };
+      }
+      if (lower.startsWith('amazon prime video') || lower.startsWith('prime video')) {
+        return { value: 'prime video', label: 'Prime Video' };
+      }
+      if (lower.startsWith('disney+') || lower.startsWith('disney plus')) {
+        return { value: 'disney+', label: 'Disney+' };
+      }
+      if (lower === 'max' || lower.startsWith('hbo') || lower === 'hbo / max') {
+        return { value: 'max', label: 'HBO / Max' };
+      }
+      if (lower.startsWith('hulu')) return { value: 'hulu', label: 'Hulu' };
+      if (lower.startsWith('paramount+') || lower.startsWith('paramount plus')) {
+        return { value: 'paramount+', label: 'Paramount+' };
+      }
+      if (lower.startsWith('peacock')) return { value: 'peacock', label: 'Peacock' };
+      if (lower.startsWith('crunchyroll')) return { value: 'crunchyroll', label: 'Crunchyroll' };
+      if (lower === 'fx') return { value: 'fx', label: 'FX' };
+      if (lower.startsWith('amc')) return { value: 'amc', label: 'AMC' };
+      if (lower.startsWith('showtime')) return { value: 'showtime', label: 'Showtime' };
+      if (lower === 'mubi') return { value: 'mubi', label: 'MUBI' };
+      if (lower === 'criterion channel') {
+        return { value: 'criterion channel', label: 'Criterion Channel' };
+      }
+      return { value: lower, label: raw.trim() };
+    };
+
+    const map = new Map<string, string>();
+    for (const p of catalog.availableProviders) {
+      const c = canonicalize(p);
+      if (c && !map.has(c.value)) map.set(c.value, c.label);
+    }
+    for (const n of networksList) {
+      const c = canonicalize(n.name);
+      if (c && !map.has(c.value)) map.set(c.value, c.label);
+    }
+
+    return Array.from(map.entries())
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [catalog.availableProviders, networksList]);
+
+  const activeUnifiedServiceValue = useMemo(() => {
+    if (activeProvider !== 'all') return activeProvider;
+    if (activeNetwork === 'all') return 'all';
+    const slugMap: Record<string, string> = {
+      netflix: 'netflix',
+      'apple-tv-plus': 'apple tv+',
+      hbo: 'max',
+      'disney-plus': 'disney+',
+      'prime-video': 'prime video',
+      hulu: 'hulu',
+      'paramount-plus': 'paramount+',
+      peacock: 'peacock',
+      fx: 'fx',
+      amc: 'amc',
+      showtime: 'showtime',
+      crunchyroll: 'crunchyroll',
+    };
+    return slugMap[activeNetwork] ?? 'all';
+  }, [activeNetwork, activeProvider]);
+
   const gridHeading =
     activeNav === 'watchlist'
       ? 'My List'
@@ -1126,39 +1195,23 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
                       />
                     )}
 
-                    {networksList.length > 0 && (
-                      <FilterSelectPill
-                        ariaLabel="Network"
-                        value={activeNetwork}
-                        displayLabel={
-                          networksList.find((n) => n.slug === activeNetwork)?.name ??
-                          'All Networks'
-                        }
-                        isActive={activeNetwork !== 'all'}
-                        onChange={handleNetworkChange}
-                        options={[
-                          { value: 'all', label: 'All Networks' },
-                          ...networksList.map((n) => ({ value: n.slug, label: n.name })),
-                        ]}
-                      />
-                    )}
-
                     <FilterSelectPill
-                      ariaLabel="Streaming Service"
-                      value={activeProvider}
+                      ariaLabel="Streaming Services & Networks"
+                      value={activeUnifiedServiceValue}
                       displayLabel={
-                        catalog.availableProviders.find(
-                          (p) => p.toLowerCase() === activeProvider
-                        ) ?? 'All Services'
+                        activeUnifiedServiceValue !== 'all'
+                          ? unifiedServiceOptions.find(
+                              (opt) => opt.value === activeUnifiedServiceValue
+                            )?.label ??
+                            selectedNetworkObj?.name ??
+                            'All Services'
+                          : 'All Services'
                       }
-                      isActive={activeProvider !== 'all'}
+                      isActive={activeUnifiedServiceValue !== 'all'}
                       onChange={handleProviderChange}
                       options={[
                         { value: 'all', label: 'All Services' },
-                        ...catalog.availableProviders.map((provider) => ({
-                          value: provider.toLowerCase(),
-                          label: provider,
-                        })),
+                        ...unifiedServiceOptions,
                       ]}
                     />
 
