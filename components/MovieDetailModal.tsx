@@ -642,17 +642,20 @@ function MovieDetailBody({
             />
           )}
 
-          {/* Cinematic Gradient Scrims */}
-          <div className="pointer-events-none absolute inset-0 hidden bg-gradient-to-r from-[#141414] via-[#141414]/65 to-transparent sm:block" />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#141414] via-[#141414]/55 via-35% to-black/30 sm:via-[#141414]/35 sm:to-black/45" />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#141414] to-transparent sm:hidden" />
+          {/* Subtle Top Legibility Scrim + Focused Edge Vignettes & Bottom #141414 Seamless Fade */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/25 to-transparent sm:hidden" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[50%] bg-gradient-to-t from-[#141414] via-[#141414]/45 via-35% to-transparent sm:hidden" />
+
+          <div className="pointer-events-none absolute inset-x-0 top-0 hidden h-28 bg-gradient-to-b from-black/28 to-transparent sm:block" />
+          <div className="pointer-events-none absolute inset-y-0 left-0 hidden w-[62%] max-w-[880px] bg-gradient-to-r from-[#141414]/82 via-[#141414]/35 via-42% to-transparent sm:block" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden h-[44%] bg-gradient-to-t from-[#141414] via-[#141414]/50 via-30% to-transparent sm:block" />
         </div>
 
         {/* Hero Foreground Container */}
         <div className="relative z-10 mx-auto w-full max-w-[1800px] px-4 pb-10 pt-[35vh] sm:px-7 sm:pb-12 sm:pt-28 md:px-10 md:pb-16 lg:px-12 xl:px-14 2xl:px-16">
           <div className="grid gap-8 lg:grid-cols-[1.35fr_1fr] lg:items-end">
             <div className="flex flex-col items-center text-center sm:items-start sm:text-left">
-              <p className="mb-2.5 text-[11px] font-semibold tracking-[0.22em] uppercase text-white/85 sm:mb-3">
+              <p className="mb-2.5 text-[11px] font-semibold tracking-[0.22em] uppercase text-white/90 drop-shadow-[0_1px_8px_rgba(0,0,0,0.65)] sm:mb-3">
                 <span className="font-bold text-[#E50914]">K</span>{' '}
                 {isSeries ? 'SERIES' : 'FILM'}
               </p>
@@ -660,7 +663,7 @@ function MovieDetailBody({
               <MovieTitleLogo key={movie.id} movie={movie} size="hero" align="responsive-center" />
 
               {movie.tagline && (
-                <p className="mt-2.5 max-w-xl text-sm font-medium italic text-white/70 sm:text-[15px]">
+                <p className="mt-2.5 max-w-xl text-sm font-medium italic text-white/85 drop-shadow-[0_1px_8px_rgba(0,0,0,0.65)] sm:text-[15px]">
                   {movie.tagline}
                 </p>
               )}
@@ -698,7 +701,7 @@ function MovieDetailBody({
               </div>
 
               {/* Genres · Year · Rating · Spec Badges (Below Play Button) */}
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 text-[13px] font-medium text-white/80 sm:mt-6 sm:justify-start">
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 text-[13px] font-medium text-white/90 drop-shadow-[0_1px_8px_rgba(0,0,0,0.65)] sm:mt-6 sm:justify-start">
                 {(movie.genres ?? []).slice(0, 2).map((g) => (
                   <Fragment key={g.id}>
                     <span>{g.name}</span>
@@ -737,7 +740,7 @@ function MovieDetailBody({
                 ) : (
                   <p
                     ref={overviewRef}
-                    className={`text-sm leading-[1.6] text-white/85 md:text-[15px] ${
+                    className={`text-sm leading-[1.6] text-white/95 drop-shadow-[0_1px_8px_rgba(0,0,0,0.65)] md:text-[15px] ${
                       isOverviewExpanded
                         ? ''
                         : 'max-h-[3.2em] overflow-hidden sm:max-h-none sm:overflow-visible'

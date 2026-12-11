@@ -136,7 +136,7 @@ function HeroOverview({
     <div className="mt-3 hidden w-full max-w-xl sm:block">
       <p
         ref={textRef}
-        className={`text-sm leading-relaxed text-[#E5E5E5] md:text-base ${
+        className={`text-sm leading-relaxed text-white/95 drop-shadow-[0_1px_8px_rgba(0,0,0,0.65)] md:text-base ${
           !expanded && !isMeasured ? 'line-clamp-2' : ''
         }`}
       >
@@ -303,10 +303,13 @@ export default function HeroSpotlight({
           </motion.div>
         </AnimatePresence>
 
-        {/* Top Header Legibility Scrim on Mobile + Directional Vignettes & Bottom #141414 Seamless Fade */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/45 to-transparent sm:hidden" />
-        <div className="pointer-events-none absolute inset-0 hidden bg-gradient-to-r from-[#141414] via-[#141414]/70 to-transparent sm:block" />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#141414] via-[#141414]/65 via-30% to-transparent sm:via-[#141414]/28 sm:to-black/35" />
+        {/* Subtle Top Legibility Scrim + Focused Edge Vignettes & Bottom #141414 Seamless Fade */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/25 to-transparent sm:hidden" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[48%] bg-gradient-to-t from-[#141414] via-[#141414]/40 via-35% to-transparent sm:hidden" />
+
+        <div className="pointer-events-none absolute inset-x-0 top-0 hidden h-28 bg-gradient-to-b from-black/30 to-transparent sm:block" />
+        <div className="pointer-events-none absolute inset-y-0 left-0 hidden w-[62%] max-w-[880px] bg-gradient-to-r from-[#141414]/82 via-[#141414]/35 via-42% to-transparent sm:block" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden h-[42%] bg-gradient-to-t from-[#141414] via-[#141414]/50 via-30% to-transparent sm:block" />
       </div>
 
       {/* Aligned Container Matching TopNav & MovieRow Gutters */}
@@ -322,7 +325,7 @@ export default function HeroSpotlight({
                 transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
                 className="flex w-full flex-col items-center sm:items-start"
               >
-                <p className="mb-2.5 text-[11px] font-semibold tracking-[0.22em] uppercase text-white/85 sm:mb-3 sm:text-xs">
+                <p className="mb-2.5 text-[11px] font-semibold tracking-[0.22em] uppercase text-white/90 drop-shadow-[0_1px_8px_rgba(0,0,0,0.65)] sm:mb-3 sm:text-xs">
                   <span className="text-[#E50914] font-bold">K</span>{' '}
                   {isSeries ? 'SERIES' : 'FILM'}
                 </p>
@@ -330,7 +333,7 @@ export default function HeroSpotlight({
                 <MovieTitleLogo key={movie.id} movie={movie} size="hero" align="responsive-center" />
 
                 {/* Unboxed Metadata Line */}
-                <div className="mt-3.5 flex w-full max-w-full flex-nowrap items-center justify-center gap-x-2 overflow-hidden whitespace-nowrap text-[13px] text-[#E5E5E5] font-mono-tabular sm:mt-4 sm:flex-wrap sm:justify-start sm:gap-x-2.5 sm:gap-y-1 sm:text-sm">
+                <div className="mt-3.5 flex w-full max-w-full flex-nowrap items-center justify-center gap-x-2 overflow-hidden whitespace-nowrap text-[13px] text-white/95 drop-shadow-[0_1px_8px_rgba(0,0,0,0.65)] font-mono-tabular sm:mt-4 sm:flex-wrap sm:justify-start sm:gap-x-2.5 sm:gap-y-1 sm:text-sm">
                   <span
                     aria-label={`Rated ${movie.voteAverage.toFixed(1)} out of 10`}
                     className="inline-flex shrink-0 items-center gap-1 font-semibold text-white"
