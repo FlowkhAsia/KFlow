@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { Bookmark, Check, Info, Play, Star } from 'lucide-react';
+import { Info, Play, Star } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import type { Movie } from '@/lib/types';
@@ -9,11 +9,9 @@ import MovieTitleLogo from './MovieTitleLogo';
 
 interface HeroSpotlightProps {
   movies: Movie[];
-  watchlistSet: Set<string>;
   isPaused?: boolean;
   onWatch: (movie: Movie) => void;
   onInspect: (movie: Movie) => void;
-  onToggleWatchlist: (movieId: string) => void;
 }
 
 const SLIDE_DURATION_MS = 8000;
@@ -181,16 +179,15 @@ function HeroOverview({
 
 export default function HeroSpotlight({
   movies,
-  watchlistSet,
   isPaused = false,
   onWatch,
   onInspect,
-  onToggleWatchlist,
 }: HeroSpotlightProps) {
   const slides = movies.slice(0, 5);
   const [activeIndex, setActiveIndex] = useState(0);
   const [expandedSlideId, setExpandedSlideId] = useState<string | null>(null);
   const [failedBackdrops, setFailedBackdrops] = useState<Record<string, boolean>>({});
+  const [failedMobilePosters, setFailedMobilePosters] = useState<Record<string, boolean>>({});
   const touchStartX = useRef<number | null>(null);
 
   const slideCount = slides.length;
@@ -208,8 +205,12 @@ export default function HeroSpotlight({
 
   if (!movie) return null;
 
-  const isInWatchlist = watchlistSet.has(movie.id);
   const backdropError = Boolean(failedBackdrops[movie.id]);
+  const mobileCleanPosterUrl =
+    movie.cleanPosterUrl && !failedMobilePosters[movie.id]
+      ? movie.cleanPosterUrl.replace('/t/p/w500/', '/t/p/w780/')
+      : null;
+  const mobileArtworkUrl = mobileCleanPosterUrl || (!backdropError ? movie.backdropUrl : null);
   const isSeries = movie.mediaType === 'SERIES';
   const durationLabel = isSeries
     ? `${movie.seasonsCount ?? 1} ${(movie.seasonsCount ?? 1) === 1 ? 'Season' : 'Seasons'}`
@@ -240,7 +241,7 @@ export default function HeroSpotlight({
       onTouchEnd={handleTouchEnd}
     >
       {/* Seamless Overlapping Cinema Backdrop Crossfade */}
-      <div className="absolute inset-0">
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <AnimatePresence initial={false} mode="sync">
           <motion.div
             key={movie.id}
@@ -250,6 +251,34 @@ export default function HeroSpotlight({
             transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
             className="absolute inset-0"
           >
+            {/* Mobile Vertical Key-Art (Textless Poster when available, else Backdrop) */}
+            {mobileArtworkUrl ? (
+              <Image
+                src={mobileArtworkUrl}
+                alt={`${movie.title} cinema artwork`}
+                fill
+                priority
+                sizes="100vw"
+                referrerPolicy="no-referrer"
+                onError={() => {
+                  if (mobileCleanPosterUrl) {
+                    setFailedMobilePosters((prev) => ({ ...prev, [movie.id]: true }));
+                  } else {
+                    setFailedBackdrops((prev) => ({ ...prev, [movie.id]: true }));
+                  }
+                }}
+                className="object-cover object-[center_18%] sm:hidden"
+              />
+            ) : (
+              <div
+                className="h-full w-full sm:hidden"
+                style={{
+                  background: `radial-gradient(circle at 75% 35%, ${movie.posterTheme.accent}33 0%, ${movie.posterTheme.bgTo} 45%, #141414 100%)`,
+                }}
+              />
+            )}
+
+            {/* Desktop / Tablet Widescreen Backdrop */}
             {movie.backdropUrl && !backdropError ? (
               <Image
                 src={movie.backdropUrl}
@@ -261,11 +290,11 @@ export default function HeroSpotlight({
                 onError={() =>
                   setFailedBackdrops((prev) => ({ ...prev, [movie.id]: true }))
                 }
-                className="object-cover object-center"
+                className="hidden object-cover object-center sm:block"
               />
             ) : (
               <div
-                className="h-full w-full"
+                className="hidden h-full w-full sm:block"
                 style={{
                   background: `radial-gradient(circle at 75% 35%, ${movie.posterTheme.accent}33 0%, ${movie.posterTheme.bgTo} 45%, #141414 100%)`,
                 }}
@@ -274,15 +303,16 @@ export default function HeroSpotlight({
           </motion.div>
         </AnimatePresence>
 
-        {/* Directional Vignettes & Bottom #141414 Seamless Fade */}
+        {/* Top Header Legibility Scrim on Mobile + Directional Vignettes & Bottom #141414 Seamless Fade */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/45 to-transparent sm:hidden" />
         <div className="pointer-events-none absolute inset-0 hidden bg-gradient-to-r from-[#141414] via-[#141414]/70 to-transparent sm:block" />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#141414] via-[#141414]/65 via-38% to-black/30 sm:via-[#141414]/28 sm:to-black/35" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#141414] via-[#141414]/65 via-30% to-transparent sm:via-[#141414]/28 sm:to-black/35" />
       </div>
 
       {/* Aligned Container Matching TopNav & MovieRow Gutters */}
-      <div className="relative z-10 mx-auto flex min-h-[470px] max-w-[1800px] flex-col justify-end px-4 pb-16 pt-24 sm:min-h-[540px] sm:px-7 sm:pb-20 sm:pt-28 md:min-h-[600px] md:px-10 md:pb-24 lg:min-h-[650px] lg:px-12 lg:pb-28 xl:min-h-[700px] xl:px-14 2xl:min-h-[740px] 2xl:px-16">
-        <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end sm:gap-6">
-          <div className="flex w-full max-w-2xl flex-col items-center pb-1 text-center sm:items-start sm:pb-3 sm:text-left md:pb-4 xl:max-w-3xl">
+      <div className="relative z-10 mx-auto flex min-h-[75svh] max-w-[1800px] flex-col justify-end px-4 pb-16 pt-[38svh] sm:min-h-[540px] sm:px-7 sm:pb-20 sm:pt-28 md:min-h-[600px] md:px-10 md:pb-24 lg:min-h-[650px] lg:px-12 lg:pb-28 xl:min-h-[700px] xl:px-14 2xl:min-h-[740px] 2xl:px-16">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end sm:gap-6">
+          <div className="flex w-full max-w-2xl flex-col items-center pb-0.5 text-center sm:items-start sm:pb-3 sm:text-left md:pb-4 xl:max-w-3xl">
             <AnimatePresence mode="wait">
               <motion.div
                 key={`meta-${movie.id}`}
@@ -292,7 +322,7 @@ export default function HeroSpotlight({
                 transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
                 className="flex w-full flex-col items-center sm:items-start"
               >
-                <p className="mb-2.5 text-[11px] font-semibold tracking-widest uppercase text-[#E5E5E5] sm:mb-3 sm:text-xs">
+                <p className="mb-2.5 text-[11px] font-semibold tracking-[0.22em] uppercase text-white/85 sm:mb-3 sm:text-xs">
                   <span className="text-[#E50914] font-bold">K</span>{' '}
                   {isSeries ? 'SERIES' : 'FILM'}
                 </p>
@@ -300,7 +330,7 @@ export default function HeroSpotlight({
                 <MovieTitleLogo key={movie.id} movie={movie} size="hero" align="responsive-center" />
 
                 {/* Unboxed Metadata Line */}
-                <div className="mt-3 flex w-full max-w-full flex-nowrap items-center justify-center gap-x-2 overflow-hidden whitespace-nowrap text-xs text-[#E5E5E5] font-mono-tabular sm:mt-4 sm:flex-wrap sm:justify-start sm:gap-x-2.5 sm:gap-y-1 sm:text-sm">
+                <div className="mt-3.5 flex w-full max-w-full flex-nowrap items-center justify-center gap-x-2 overflow-hidden whitespace-nowrap text-[13px] text-[#E5E5E5] font-mono-tabular sm:mt-4 sm:flex-wrap sm:justify-start sm:gap-x-2.5 sm:gap-y-1 sm:text-sm">
                   <span
                     aria-label={`Rated ${movie.voteAverage.toFixed(1)} out of 10`}
                     className="inline-flex shrink-0 items-center gap-1 font-semibold text-white"
@@ -336,65 +366,24 @@ export default function HeroSpotlight({
             </AnimatePresence>
 
             {/* Apple TV+ White Primary Pill + Translucent Liquid-Glass Action Controls */}
-            <div className="mt-4 flex flex-nowrap items-center justify-center gap-2.5 sm:mt-6 sm:justify-start sm:gap-3">
+            <div className="mt-5 flex flex-nowrap items-center justify-center gap-3 sm:mt-6 sm:justify-start">
               <button
                 type="button"
                 onClick={() => onWatch(movie)}
-                className="inline-flex h-10 items-center gap-2 rounded-full bg-white px-6 text-sm font-semibold text-[#111111] shadow-[0_8px_24px_rgba(0,0,0,0.4)] transition-all duration-150 hover:bg-white/90 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:h-auto sm:gap-2.5 sm:px-7 sm:py-3 sm:text-[15px]"
+                className="inline-flex h-12 items-center gap-2.5 rounded-full bg-white px-7 text-[15px] font-semibold tracking-[-0.01em] text-[#0A0A0C] shadow-[0_12px_32px_rgba(0,0,0,0.45)] transition-all duration-150 hover:bg-white/92 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:px-8"
               >
                 <Play className="h-4 w-4 fill-current" aria-hidden="true" />
                 <span>Play</span>
               </button>
 
-              {/* Mobile Unified Segmented Pill (Info | Watchlist) */}
-              <div className="inline-flex h-10 shrink-0 items-center overflow-hidden rounded-full bg-[#1f1f1f]/75 text-white backdrop-blur-xl ring-1 ring-inset ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] sm:hidden">
-                <button
-                  type="button"
-                  onClick={() => onInspect(movie)}
-                  aria-label="More Info"
-                  className="inline-flex h-full items-center justify-center pl-4 pr-3.5 text-white transition-colors hover:bg-white/12 active:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/80"
-                >
-                  <Info className="h-[18px] w-[18px]" aria-hidden="true" />
-                </button>
-                <span aria-hidden="true" className="h-4 w-px shrink-0 bg-white/25" />
-                <button
-                  type="button"
-                  onClick={() => onToggleWatchlist(movie.id)}
-                  aria-pressed={isInWatchlist}
-                  aria-label={isInWatchlist ? 'Remove from My List' : 'Add to My List'}
-                  className="inline-flex h-full items-center justify-center pl-3.5 pr-4 text-white transition-colors hover:bg-white/12 active:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/80"
-                >
-                  {isInWatchlist ? (
-                    <Check className="h-[18px] w-[18px] text-[#46D369]" aria-hidden="true" />
-                  ) : (
-                    <Bookmark className="h-[18px] w-[18px]" aria-hidden="true" />
-                  )}
-                </button>
-              </div>
-
-              {/* Desktop / Tablet Separate Buttons */}
               <button
                 type="button"
                 onClick={() => onInspect(movie)}
                 aria-label="More Info"
-                className="hidden sm:inline-flex items-center justify-center gap-2 rounded-full bg-white/14 px-6 py-3 text-[15px] font-medium text-white backdrop-blur-xl ring-1 ring-inset ring-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-white/24 hover:ring-white/35 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-white/[0.14] text-[15px] font-medium text-white backdrop-blur-2xl ring-1 ring-inset ring-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_10px_28px_rgba(0,0,0,0.35)] transition-all duration-150 hover:bg-white/[0.22] hover:ring-white/40 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:w-auto sm:gap-2 sm:px-6"
               >
-                <Info className="h-4 w-4" aria-hidden="true" />
-                <span>More Info</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onToggleWatchlist(movie.id)}
-                aria-pressed={isInWatchlist}
-                aria-label={isInWatchlist ? 'Remove from My List' : 'Add to My List'}
-                className="hidden sm:inline-flex h-[46px] w-[46px] items-center justify-center rounded-full bg-white/14 text-white backdrop-blur-xl ring-1 ring-inset ring-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-white/24 hover:ring-white/40 hover:scale-105 active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-              >
-                {isInWatchlist ? (
-                  <Check className="h-5 w-5 text-[#46D369]" aria-hidden="true" />
-                ) : (
-                  <Bookmark className="h-5 w-5" aria-hidden="true" />
-                )}
+                <Info className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden="true" />
+                <span className="hidden sm:inline">More Info</span>
               </button>
             </div>
           </div>

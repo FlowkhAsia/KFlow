@@ -106,18 +106,8 @@ export default function TopNav({
           </button>
         </nav>
 
-        {/* Mobile Top Bar Search & Settings Actions */}
-        <div className="pointer-events-auto flex items-center gap-2 shrink-0 md:hidden">
-          <button
-            type="button"
-            onClick={onOpenSearch}
-            aria-label="Search catalog"
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-[#1C1C1E]/65 px-4 text-[13px] font-medium text-white/90 backdrop-blur-2xl ring-1 ring-inset ring-white/15 shadow-[0_12px_36px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.16)] transition-all duration-150 hover:bg-white/20 hover:text-white hover:ring-white/28 active:scale-[0.97] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-          >
-            <Search className="h-3.5 w-3.5 text-white/85" aria-hidden="true" />
-            <span>Search</span>
-          </button>
-
+        {/* Mobile Top Bar Settings Action */}
+        <div className="pointer-events-auto flex items-center shrink-0 md:hidden">
           <button
             type="button"
             onClick={onOpenSettings}

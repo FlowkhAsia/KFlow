@@ -640,7 +640,6 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
                   ].slice(0, 5)
                 : [catalog.featured]
             }
-            watchlistSet={watchlistSet}
             isPaused={Boolean(
               selectedMovie ||
                 playingTarget ||
@@ -651,7 +650,6 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
             )}
             onWatch={(movie) => setPlayingTarget({ movie })}
             onInspect={(movie) => setSelectedMovie(movie)}
-            onToggleWatchlist={handleToggleWatchlist}
           />
         </motion.div>
 
@@ -1023,7 +1021,11 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
         !isSearchOpen &&
         !isSettingsOpen &&
         !isInspectorOpen && (
-          <MobileFloatingNav activeSection={activeNav} onNavigate={handleNavigate} />
+          <MobileFloatingNav
+            activeSection={activeNav}
+            onNavigate={handleNavigate}
+            onOpenSearch={() => setIsSearchOpen(true)}
+          />
         )}
     </div>
   );
