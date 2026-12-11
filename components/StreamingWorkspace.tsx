@@ -215,6 +215,7 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
   const [catalogError, setCatalogError] = useState<string | null>(null);
 
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
+  const [detailHistory, setDetailHistory] = useState<Movie[]>([]);
   const [playingTarget, setPlayingTarget] = useState<{
     movie: Movie;
     episode?: Episode | null;
@@ -505,9 +506,18 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
   };
 
   const handleSelectMovieById = useCallback(
-    async (movieId: string) => {
+    async (movieId: string, seedMovie?: Movie) => {
+      if (selectedMovie && selectedMovie.id === movieId) return;
+
+      const pushCurrentToHistory = () => {
+        if (selectedMovie) {
+          setDetailHistory((prev) => [...prev, selectedMovie]);
+        }
+      };
+
       const cached = getCachedMovieDetail(movieId);
       if (cached) {
+        pushCurrentToHistory();
         setSelectedMovie(cached);
         return;
       }
@@ -516,21 +526,35 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
         (catalog.featured.id === movieId ? catalog.featured : null) ||
         initialData.movies.find((m) => m.id === movieId);
       if (match) {
+        pushCurrentToHistory();
         setSelectedMovie(match);
+        return;
+      }
+      if (seedMovie) {
+        pushCurrentToHistory();
+        setSelectedMovie(seedMovie);
         return;
       }
       try {
         const { movie, trace } = await fetchMovieDetailCached(movieId, 'GetMovieDetail');
         if (movie) {
           if (trace) setLatestTrace(trace);
+          pushCurrentToHistory();
           setSelectedMovie(movie);
         }
       } catch {
         // Ignore transient lookup error
       }
     },
-    [catalog.movies, catalog.featured, initialData.movies]
+    [selectedMovie, catalog.movies, catalog.featured, initialData.movies]
   );
+
+  const handleDetailBack = useCallback(() => {
+    if (detailHistory.length === 0) return;
+    const previousMovie = detailHistory[detailHistory.length - 1];
+    setDetailHistory((prev) => prev.slice(0, -1));
+    setSelectedMovie(getCachedMovieDetail(previousMovie.id) ?? previousMovie);
+  }, [detailHistory]);
 
   const watchlistSet = useMemo(() => new Set(watchlistIds), [watchlistIds]);
 
@@ -962,12 +986,17 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
       {/* Interactive Modals */}
       {selectedMovie && (
         <MovieDetailModal
-          key={selectedMovie.id}
           initialMovie={selectedMovie}
           isInWatchlist={watchlistSet.has(selectedMovie.id)}
-          onClose={() => setSelectedMovie(null)}
+          canGoBack={detailHistory.length > 0}
+          onBack={handleDetailBack}
+          onClose={() => {
+            setSelectedMovie(null);
+            setDetailHistory([]);
+          }}
           onWatch={(m, ep) => {
             setSelectedMovie(null);
+            setDetailHistory([]);
             setPlayingTarget({ movie: m, episode: ep ?? null });
           }}
           onToggleWatchlist={handleToggleWatchlist}

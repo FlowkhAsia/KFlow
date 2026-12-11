@@ -15,7 +15,7 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -28,18 +28,70 @@ import {
   setCachedMovieDetail,
   setCachedTvSeason,
 } from '@/lib/graphql-client';
-import type { Episode, GraphQLTrace, Movie, TvSeason } from '@/lib/types';
+import type { Episode, GraphQLTrace, Movie, MovieSummary, TvSeason } from '@/lib/types';
 import MovieTitleLogo from './MovieTitleLogo';
 import PosterArtwork from './PosterArtwork';
 
 interface MovieDetailModalProps {
   initialMovie: Movie;
   isInWatchlist: boolean;
+  canGoBack?: boolean;
+  onBack?: () => void;
   onClose: () => void;
   onWatch: (movie: Movie, episode?: Episode) => void;
   onToggleWatchlist: (movieId: string) => void;
-  onSelectMovieById: (movieId: string) => void;
+  onSelectMovieById: (movieId: string, seedMovie?: Movie) => void;
   onTrace: (trace: GraphQLTrace) => void;
+}
+
+function similarToSeedMovie(sim: MovieSummary): Movie {
+  return {
+    id: sim.id,
+    tmdbId: sim.tmdbId,
+    mediaType: sim.mediaType,
+    seasonsCount: sim.seasonsCount ?? null,
+    episodesCount: null,
+    seasons: null,
+    initialSeason: null,
+    title: sim.title,
+    tagline: '',
+    overview: '',
+    releaseDate: sim.releaseYear ? `${sim.releaseYear}` : '',
+    releaseYear: sim.releaseYear,
+    runtimeMinutes: sim.runtimeMinutes,
+    voteAverage: sim.voteAverage,
+    voteCount: 0,
+    popularity: 0,
+    certification: sim.mediaType === 'SERIES' ? 'TV-MA' : 'PG-13',
+    director: sim.director,
+    cinematographer: '',
+    language: 'en',
+    quality: '4K HDR10',
+    budget: null,
+    collectionName: null,
+    productionCompanies: [],
+    posterUrl: sim.posterUrl,
+    cleanPosterUrl: sim.posterUrl,
+    backdropUrl: null,
+    logoUrl: null,
+    posterTheme: sim.posterTheme,
+    genres: sim.genres ?? [],
+    cast: [],
+    watchAvailability: {
+      region: 'ALL',
+      link: '',
+      flatrate: (sim.primaryProviders ?? []).map((name, idx) => ({
+        providerId: idx + 1,
+        providerName: name,
+        tier: 'FLATRATE' as const,
+        shortCode: name.slice(0, 3).toUpperCase(),
+      })),
+      rent: [],
+      buy: [],
+    },
+    videos: [],
+    similar: [],
+  };
 }
 
 function getInitials(name: string): string {
@@ -215,6 +267,8 @@ function DetailScrollRow({
 export default function MovieDetailModal({
   initialMovie,
   isInWatchlist,
+  canGoBack = false,
+  onBack,
   onClose,
   onWatch,
   onToggleWatchlist,
@@ -222,6 +276,81 @@ export default function MovieDetailModal({
   onTrace,
 }: MovieDetailModalProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, []);
+
+  return (
+    <motion.div
+      ref={scrollContainerRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${initialMovie.title} full screen details`}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.2 }}
+      className="fixed inset-0 z-50 overflow-y-auto bg-[#141414] text-white"
+    >
+      {/* Floating Apple TV+ Top Navigation (Back & Close) */}
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-30 mx-auto flex max-w-[1800px] items-center justify-between px-4 py-4 sm:px-7 md:px-10 md:py-6 lg:px-12 xl:px-14 2xl:px-16">
+        <div>
+          {canGoBack && onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Back to previous title"
+              className="pointer-events-auto inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-xl ring-1 ring-inset ring-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-white/20 hover:scale-105 active:scale-95"
+            >
+              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close details"
+          className="pointer-events-auto inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-xl ring-1 ring-inset ring-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-white/20 hover:scale-105 active:scale-95"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      <AnimatePresence
+        mode="wait"
+        initial={false}
+        onExitComplete={() => {
+          scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+        }}
+      >
+        <MovieDetailBody
+          key={initialMovie.id}
+          initialMovie={initialMovie}
+          isInWatchlist={isInWatchlist}
+          onClose={onClose}
+          onWatch={onWatch}
+          onToggleWatchlist={onToggleWatchlist}
+          onSelectMovieById={onSelectMovieById}
+          onTrace={onTrace}
+        />
+      </AnimatePresence>
+    </motion.div>
+  );
+}
+
+function MovieDetailBody({
+  initialMovie,
+  isInWatchlist,
+  onClose,
+  onWatch,
+  onToggleWatchlist,
+  onSelectMovieById,
+  onTrace,
+}: Omit<MovieDetailModalProps, 'canGoBack' | 'onBack'>) {
   const seasonMenuRef = useRef<HTMLDivElement | null>(null);
   const episodeMenuRef = useRef<HTMLDivElement | null>(null);
   const overviewRef = useRef<HTMLParagraphElement | null>(null);
@@ -287,7 +416,6 @@ export default function MovieDetailModal({
 
     if (alreadyHydrated) {
       setCachedMovieDetail(seed);
-      scrollContainerRef.current?.scrollTo({ top: 0 });
       return;
     }
 
@@ -320,7 +448,6 @@ export default function MovieDetailModal({
       }
     }
 
-    scrollContainerRef.current?.scrollTo({ top: 0 });
     void hydrateMovieDetail();
     return () => {
       cancelled = true;
@@ -328,9 +455,6 @@ export default function MovieDetailModal({
   }, [initialMovie.id, onTrace]);
 
   useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (episodeMenu) {
@@ -343,10 +467,7 @@ export default function MovieDetailModal({
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose, isSeasonMenuOpen, episodeMenu]);
 
   useEffect(() => {
@@ -487,26 +608,11 @@ export default function MovieDetailModal({
 
   return (
     <motion.div
-      ref={scrollContainerRef}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`${movie.title} full screen details`}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.2 }}
-      className="fixed inset-0 z-50 overflow-y-auto bg-[#141414] text-white"
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -8 }}
+      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
     >
-      {/* Floating Apple TV+ Close Button */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-30 mx-auto flex max-w-[1800px] items-center justify-end px-4 py-4 sm:px-7 md:px-10 md:py-6 lg:px-12 xl:px-14 2xl:px-16">
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close details"
-          className="pointer-events-auto inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-xl ring-1 ring-inset ring-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-white/20 hover:scale-105 active:scale-95"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </div>
 
       {/* Full-Screen Edge-to-Edge Apple TV+ Cinema Hero */}
       <section className="relative flex min-h-[68vh] w-full items-end overflow-hidden bg-[#141414] md:min-h-[76vh] xl:min-h-[80vh]">
@@ -618,16 +724,23 @@ export default function MovieDetailModal({
               </div>
 
               <div className="relative mt-4 w-full max-w-xl">
-                <p
-                  ref={overviewRef}
-                  className={`text-sm leading-[1.6] text-white/85 md:text-[15px] ${
-                    isOverviewExpanded
-                      ? ''
-                      : 'max-h-[3.2em] overflow-hidden sm:max-h-none sm:overflow-visible'
-                  }`}
-                >
-                  {movie.overview}
-                </p>
+                {isLoadingDetails && !movie.overview ? (
+                  <div className="space-y-2 py-1" aria-hidden="true">
+                    <div className="h-4 w-full animate-pulse rounded bg-white/12" />
+                    <div className="h-4 w-4/5 animate-pulse rounded bg-white/10" />
+                  </div>
+                ) : (
+                  <p
+                    ref={overviewRef}
+                    className={`text-sm leading-[1.6] text-white/85 md:text-[15px] ${
+                      isOverviewExpanded
+                        ? ''
+                        : 'max-h-[3.2em] overflow-hidden sm:max-h-none sm:overflow-visible'
+                    }`}
+                  >
+                    {movie.overview}
+                  </p>
+                )}
                 {hasOverviewOverflow && !isOverviewExpanded && (
                   <button
                     type="button"
@@ -712,10 +825,9 @@ export default function MovieDetailModal({
                   <button
                     type="button"
                     onClick={() => {
-                      const relatedEl = scrollContainerRef.current?.querySelector(
-                        '#detail-related-section'
-                      );
-                      relatedEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      document
+                        .getElementById('detail-related-section')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }}
                     className="flex w-full items-center justify-between gap-4 px-4 py-2.5 text-left text-[13px] transition-colors hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/40"
                   >
@@ -1121,7 +1233,7 @@ export default function MovieDetailModal({
         )}
 
         {/* Related / More Like This Row (TMDB Recommendations + Standard Poster Size + Arrows) */}
-        {(movie.similar?.length ?? 0) > 0 && (
+        {(movie.similar?.length ?? 0) > 0 ? (
           <DetailScrollRow
             id="detail-related-section"
             title="Related"
@@ -1136,10 +1248,11 @@ export default function MovieDetailModal({
                   type="button"
                   onMouseEnter={() => prefetchMovieDetail(sim.id)}
                   onFocus={() => prefetchMovieDetail(sim.id)}
-                  onClick={() => onSelectMovieById(sim.id)}
+                  onTouchStart={() => prefetchMovieDetail(sim.id)}
+                  onClick={() => onSelectMovieById(sim.id, similarToSeedMovie(sim))}
                   aria-label={sim.title}
                   title={sim.title}
-                  className="group relative aspect-[2/3] w-[42%] shrink-0 snap-start overflow-hidden rounded-xl bg-[#181818] text-left after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-xl after:ring-1 after:ring-inset after:ring-white/12 after:transition-colors after:duration-150 hover:after:ring-white/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:w-[calc((100%-37px)/4)] md:w-[calc((100%-57px)/5)] lg:w-[calc((100%-81px)/6)] xl:w-[calc((100%-97px)/7)] 2xl:w-[calc((100%-113px)/8)]"
+                  className="group relative aspect-[2/3] w-[42%] shrink-0 snap-start overflow-hidden rounded-xl bg-[#181818] text-left touch-manipulation transition-transform duration-200 ease-out hover:scale-[1.03] active:scale-[0.97] after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-xl after:ring-1 after:ring-inset after:ring-white/12 after:transition-colors after:duration-150 hover:after:ring-white/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:w-[calc((100%-37px)/4)] md:w-[calc((100%-57px)/5)] lg:w-[calc((100%-81px)/6)] xl:w-[calc((100%-97px)/7)] 2xl:w-[calc((100%-113px)/8)]"
                 >
                   <PosterArtwork
                     title={sim.title}
@@ -1160,7 +1273,19 @@ export default function MovieDetailModal({
               );
             })}
           </DetailScrollRow>
-        )}
+        ) : isLoadingDetails ? (
+          <section id="detail-related-section" aria-hidden="true">
+            <div className="h-6 w-28 animate-pulse rounded bg-white/12" />
+            <div className="mt-5 flex gap-3 overflow-hidden">
+              {[0, 1, 2, 3, 4, 5].map((idx) => (
+                <div
+                  key={idx}
+                  className="aspect-[2/3] w-[42%] shrink-0 animate-pulse rounded-xl bg-white/[0.08] sm:w-[calc((100%-37px)/4)] md:w-[calc((100%-57px)/5)] lg:w-[calc((100%-81px)/6)]"
+                />
+              ))}
+            </div>
+          </section>
+        ) : null}
       </div>
     </motion.div>
   );
