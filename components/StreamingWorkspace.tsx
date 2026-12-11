@@ -1,12 +1,15 @@
 'use client';
 
-import { ChevronDown, Film } from 'lucide-react';
+import { ChevronDown, Film, Loader2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  CLIENT_STREAMING_PAGE_QUERY,
+  CLIENT_CATALOG_APPEND_QUERY,
+  fetchCatalogSliceCached,
   fetchMovieDetailCached,
+  getCachedCatalogSlice,
   getCachedMovieDetail,
+  prefetchCatalogSlice,
   runGraphQLRequest,
 } from '@/lib/graphql-client';
 import type {
@@ -191,8 +194,17 @@ function FilterSelectPill({
 
 export default function StreamingWorkspace({ initialData }: StreamingWorkspaceProps) {
   const catalogRef = useRef<HTMLElement | null>(null);
+  const homeSnapshotRef = useRef<StreamingPagePayload>(initialData);
 
   const [catalog, setCatalog] = useState<StreamingPagePayload>(initialData);
+  const [knownMoviesById, setKnownMoviesById] = useState<Record<string, Movie>>(() => {
+    const map: Record<string, Movie> = { [initialData.featured.id]: initialData.featured };
+    for (const m of initialData.movies) map[m.id] = m;
+    for (const row of initialData.networkRows ?? []) {
+      for (const m of row.movies) map[m.id] = m;
+    }
+    return map;
+  });
   const [activeMediaType, setActiveMediaType] = useState<MediaFilter>('ALL');
   const [activeGenre, setActiveGenre] = useState<string>('all');
   const [activeProvider, setActiveProvider] = useState<string>('all');
@@ -213,6 +225,16 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
   );
   const [isUpdatingCatalog, setIsUpdatingCatalog] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState<number>(initialData.page ?? 1);
+  const [hasMore, setHasMore] = useState<boolean>(
+    initialData.hasMore ?? initialData.movies.length >= 12
+  );
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [autoLoadEnabled, setAutoLoadEnabled] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const catalogRequestEpochRef = useRef(0);
+  const isLoadingMoreRef = useRef(false);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
   const [detailHistory, setDetailHistory] = useState<Movie[]>([]);
@@ -288,6 +310,80 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
     return () => window.removeEventListener('keydown', onGlobalKeyDown);
   }, [isSearchOpen, isSettingsOpen, selectedMovie, playingTarget, isInspectorOpen]);
 
+  const registerKnownMovies = useCallback((movies: Movie[]) => {
+    if (movies.length === 0) return;
+    setKnownMoviesById((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const m of movies) {
+        if (!next[m.id]) {
+          next[m.id] = m;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  // Warm Movies & Series pages in background right after initial paint for 0ms tab switches
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      prefetchCatalogSlice({
+        mediaType: 'MOVIE',
+        genre: 'all',
+        provider: 'all',
+        studio: 'all',
+        network: 'all',
+        sortBy: 'POPULARITY',
+        page: 1,
+      });
+      prefetchCatalogSlice({
+        mediaType: 'SERIES',
+        genre: 'all',
+        provider: 'all',
+        studio: 'all',
+        network: 'all',
+        sortBy: 'POPULARITY',
+        page: 1,
+      });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const handlePrefetchSection = useCallback((section: NavSection) => {
+    if (section === 'movies') {
+      prefetchCatalogSlice({
+        mediaType: 'MOVIE',
+        genre: 'all',
+        provider: 'all',
+        studio: 'all',
+        network: 'all',
+        sortBy: 'POPULARITY',
+        page: 1,
+      });
+    } else if (section === 'series') {
+      prefetchCatalogSlice({
+        mediaType: 'SERIES',
+        genre: 'all',
+        provider: 'all',
+        studio: 'all',
+        network: 'all',
+        sortBy: 'POPULARITY',
+        page: 1,
+      });
+    } else if (section === 'popular') {
+      prefetchCatalogSlice({
+        mediaType: 'ALL',
+        genre: 'all',
+        provider: 'all',
+        studio: 'all',
+        network: 'all',
+        sortBy: 'POPULARITY',
+        page: 1,
+      });
+    }
+  }, []);
+
   const fetchCatalogViaGraphQL = useCallback(
     async (params: {
       mediaType: MediaFilter;
@@ -297,40 +393,163 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
       network: string;
       sortBy: SortOption;
     }) => {
-      setIsUpdatingCatalog(true);
+      catalogRequestEpochRef.current += 1;
+      const requestEpoch = catalogRequestEpochRef.current;
+      isLoadingMoreRef.current = false;
+      setIsLoadingMore(false);
+      setAutoLoadEnabled(false);
+      setLoadMoreError(null);
+      setCurrentPage(1);
       setCatalogError(null);
+
+      const sliceParams = { ...params, page: 1 };
+      const cached = getCachedCatalogSlice(sliceParams);
+      if (cached) {
+        setCatalog((prev) => ({
+          ...prev,
+          movies: cached.movies,
+          totalCount: cached.totalCount,
+          page: cached.page ?? 1,
+          totalPages: cached.totalPages ?? 1,
+          hasMore: cached.hasMore ?? false,
+          genres: cached.genres?.length ? cached.genres : prev.genres,
+          availableProviders: cached.availableProviders?.length
+            ? cached.availableProviders
+            : prev.availableProviders,
+          dataSource: cached.dataSource,
+          resolvedInMs: cached.resolvedInMs,
+        }));
+        setCurrentPage(cached.page ?? 1);
+        setHasMore(Boolean(cached.hasMore));
+        setIsUpdatingCatalog(false);
+        registerKnownMovies(cached.movies);
+        return;
+      }
+
+      setIsUpdatingCatalog(true);
       try {
-        const { data, trace } = await runGraphQLRequest<{
-          streamingPage: StreamingPagePayload;
-        }>(
-          CLIENT_STREAMING_PAGE_QUERY,
-          {
-            region: 'ALL',
-            mediaType: params.mediaType,
-            genre: params.genre === 'all' ? null : params.genre,
-            provider: params.provider === 'all' ? null : params.provider,
-            studio: params.studio === 'all' ? null : params.studio,
-            network: params.network === 'all' ? null : params.network,
-            sortBy: params.sortBy,
-          },
-          'GetStreamingPage'
+        const { payload, trace } = await fetchCatalogSliceCached(
+          sliceParams,
+          'GetStreamingCatalogFiltered'
         );
-        setCatalog(data.streamingPage);
-        setLatestTrace(trace);
+        if (requestEpoch !== catalogRequestEpochRef.current) return;
+        setCatalog((prev) => ({
+          ...prev,
+          movies: payload.movies,
+          totalCount: payload.totalCount,
+          page: payload.page ?? 1,
+          totalPages: payload.totalPages ?? 1,
+          hasMore: payload.hasMore ?? false,
+          genres: payload.genres?.length ? payload.genres : prev.genres,
+          availableProviders: payload.availableProviders?.length
+            ? payload.availableProviders
+            : prev.availableProviders,
+          dataSource: payload.dataSource,
+          resolvedInMs: payload.resolvedInMs,
+        }));
+        setCurrentPage(payload.page ?? 1);
+        setHasMore(Boolean(payload.hasMore));
+        registerKnownMovies(payload.movies);
+        if (trace) setLatestTrace(trace);
       } catch (err) {
+        if (requestEpoch !== catalogRequestEpochRef.current) return;
         setCatalogError(
           err instanceof Error ? err.message : 'Unable to refresh catalog via GraphQL.'
         );
       } finally {
-        setIsUpdatingCatalog(false);
+        if (requestEpoch === catalogRequestEpochRef.current) {
+          setIsUpdatingCatalog(false);
+        }
       }
     },
-    []
+    [registerKnownMovies]
+  );
+
+  const handleLoadMore = useCallback(
+    async (enableAutoAfter = false) => {
+      if (isLoadingMoreRef.current || isUpdatingCatalog || !hasMore || activeNav === 'watchlist') {
+        return;
+      }
+
+      const requestEpoch = catalogRequestEpochRef.current;
+      const nextPage = currentPage + 1;
+      isLoadingMoreRef.current = true;
+      setIsLoadingMore(true);
+      setLoadMoreError(null);
+
+      try {
+        const { data, trace } = await runGraphQLRequest<{
+          streamingPage: Pick<
+            StreamingPagePayload,
+            'movies' | 'page' | 'totalPages' | 'hasMore' | 'totalCount' | 'dataSource' | 'resolvedInMs'
+          >;
+        }>(
+          CLIENT_CATALOG_APPEND_QUERY,
+          {
+            region: 'ALL',
+            mediaType: activeMediaType,
+            genre: activeGenre === 'all' ? null : activeGenre,
+            provider: activeProvider === 'all' ? null : activeProvider,
+            studio: activeStudio === 'all' ? null : activeStudio,
+            network: activeNetwork === 'all' ? null : activeNetwork,
+            sortBy,
+            page: nextPage,
+          },
+          'GetStreamingCatalogPage'
+        );
+
+        if (requestEpoch !== catalogRequestEpochRef.current) return;
+
+        const incoming = data.streamingPage.movies ?? [];
+        registerKnownMovies(incoming);
+        setCatalog((prev) => {
+          const existingIds = new Set(prev.movies.map((m) => m.id));
+          const uniqueIncoming = incoming.filter((m) => !existingIds.has(m.id));
+          return {
+            ...prev,
+            movies: [...prev.movies, ...uniqueIncoming],
+            totalCount: data.streamingPage.totalCount ?? prev.totalCount,
+            page: data.streamingPage.page ?? nextPage,
+            totalPages: data.streamingPage.totalPages ?? prev.totalPages,
+            hasMore: data.streamingPage.hasMore ?? false,
+            resolvedInMs: data.streamingPage.resolvedInMs,
+          };
+        });
+        setCurrentPage(data.streamingPage.page ?? nextPage);
+        setHasMore(Boolean(data.streamingPage.hasMore) && incoming.length > 0);
+        if (enableAutoAfter) {
+          setAutoLoadEnabled(true);
+        }
+        setLatestTrace(trace);
+      } catch (err) {
+        if (requestEpoch !== catalogRequestEpochRef.current) return;
+        setLoadMoreError(err instanceof Error ? err.message : 'Unable to load more titles.');
+      } finally {
+        if (requestEpoch === catalogRequestEpochRef.current) {
+          isLoadingMoreRef.current = false;
+          setIsLoadingMore(false);
+        }
+      }
+    },
+    [
+      isUpdatingCatalog,
+      hasMore,
+      activeNav,
+      currentPage,
+      activeMediaType,
+      activeGenre,
+      activeProvider,
+      activeStudio,
+      activeNetwork,
+      sortBy,
+      registerKnownMovies,
+    ]
   );
 
   const handleGenreChange = (nextGenre: string) => {
+    const enteringGrid = activeNav === 'watchlist' || activeNav === 'discover';
     setActiveGenre(nextGenre);
-    if (activeNav === 'watchlist' || activeNav === 'discover') setActiveNav('popular');
+    if (enteringGrid) setActiveNav('popular');
     void fetchCatalogViaGraphQL({
       mediaType: activeMediaType,
       genre: nextGenre,
@@ -339,11 +558,15 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
       network: activeNetwork,
       sortBy,
     });
+    if (enteringGrid) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
   };
 
   const handleProviderChange = (nextProvider: string) => {
+    const enteringGrid = activeNav === 'watchlist' || activeNav === 'discover';
     setActiveProvider(nextProvider);
-    if (activeNav === 'watchlist' || activeNav === 'discover') setActiveNav('popular');
+    if (enteringGrid) setActiveNav('popular');
     void fetchCatalogViaGraphQL({
       mediaType: activeMediaType,
       genre: activeGenre,
@@ -352,16 +575,20 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
       network: activeNetwork,
       sortBy,
     });
+    if (enteringGrid) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
   };
 
   const handleStudioChange = (nextStudio: string) => {
+    const enteringGrid = activeNav === 'watchlist' || activeNav === 'discover';
     setActiveStudio(nextStudio);
     setActiveNetwork('all');
     setActiveMediaType('ALL');
     setActiveGenre('all');
     setActiveProvider('all');
     setSortBy('POPULARITY');
-    if (activeNav === 'watchlist' || activeNav === 'discover') setActiveNav('popular');
+    if (enteringGrid) setActiveNav('popular');
     void fetchCatalogViaGraphQL({
       mediaType: 'ALL',
       genre: 'all',
@@ -371,18 +598,19 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
       sortBy: 'POPULARITY',
     });
     if (nextStudio !== 'all') {
-      catalogRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      window.scrollTo({ top: 0, behavior: 'instant' });
     }
   };
 
   const handleNetworkChange = (nextNetwork: string) => {
+    const enteringGrid = activeNav === 'watchlist' || activeNav === 'discover';
     setActiveNetwork(nextNetwork);
     setActiveStudio('all');
     setActiveMediaType(nextNetwork === 'all' ? 'ALL' : 'SERIES');
     setActiveGenre('all');
     setActiveProvider('all');
     setSortBy('POPULARITY');
-    if (activeNav === 'watchlist' || activeNav === 'discover') setActiveNav('series');
+    if (enteringGrid) setActiveNav('series');
     void fetchCatalogViaGraphQL({
       mediaType: nextNetwork === 'all' ? 'ALL' : 'SERIES',
       genre: 'all',
@@ -392,13 +620,14 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
       sortBy: 'POPULARITY',
     });
     if (nextNetwork !== 'all') {
-      catalogRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      window.scrollTo({ top: 0, behavior: 'instant' });
     }
   };
 
   const handleSortChange = (nextSort: SortOption) => {
+    const enteringGrid = activeNav === 'discover';
     setSortBy(nextSort);
-    if (activeNav === 'discover') setActiveNav('popular');
+    if (enteringGrid) setActiveNav('popular');
     void fetchCatalogViaGraphQL({
       mediaType: activeMediaType,
       genre: activeGenre,
@@ -407,36 +636,32 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
       network: activeNetwork,
       sortBy: nextSort,
     });
+    if (enteringGrid) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
   };
 
   const handleNavigate = (section: NavSection) => {
     setActiveNav(section);
 
     if (section === 'discover') {
-      const needsRefresh =
-        activeMediaType !== 'ALL' ||
-        activeGenre !== 'all' ||
-        activeProvider !== 'all' ||
-        activeStudio !== 'all' ||
-        activeNetwork !== 'all' ||
-        sortBy !== 'POPULARITY';
+      catalogRequestEpochRef.current += 1;
+      isLoadingMoreRef.current = false;
+      setIsLoadingMore(false);
+      setIsUpdatingCatalog(false);
+      setAutoLoadEnabled(false);
+      setLoadMoreError(null);
+      setCatalogError(null);
       setActiveMediaType('ALL');
       setActiveGenre('all');
       setActiveProvider('all');
       setActiveStudio('all');
       setActiveNetwork('all');
       setSortBy('POPULARITY');
-      if (needsRefresh) {
-        void fetchCatalogViaGraphQL({
-          mediaType: 'ALL',
-          genre: 'all',
-          provider: 'all',
-          studio: 'all',
-          network: 'all',
-          sortBy: 'POPULARITY',
-        });
-      }
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      setCatalog(homeSnapshotRef.current);
+      setCurrentPage(homeSnapshotRef.current.page ?? 1);
+      setHasMore(Boolean(homeSnapshotRef.current.hasMore));
+      window.scrollTo({ top: 0, behavior: 'instant' });
       return;
     }
 
@@ -485,24 +710,21 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
         network: 'all',
         sortBy: 'POPULARITY',
       });
-    } else if (
-      section === 'watchlist' &&
-      (activeMediaType !== 'ALL' || activeStudio !== 'all' || activeNetwork !== 'all')
-    ) {
+    } else if (section === 'watchlist') {
+      catalogRequestEpochRef.current += 1;
+      isLoadingMoreRef.current = false;
+      setIsLoadingMore(false);
+      setIsUpdatingCatalog(false);
+      setAutoLoadEnabled(false);
+      setLoadMoreError(null);
       setActiveMediaType('ALL');
+      setActiveGenre('all');
+      setActiveProvider('all');
       setActiveStudio('all');
       setActiveNetwork('all');
-      void fetchCatalogViaGraphQL({
-        mediaType: 'ALL',
-        genre: 'all',
-        provider: 'all',
-        studio: 'all',
-        network: 'all',
-        sortBy: 'POPULARITY',
-      });
     }
 
-    catalogRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
   const handleSelectMovieById = useCallback(
@@ -560,10 +782,12 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
 
   const displayedMovies = useMemo(() => {
     if (activeNav === 'watchlist') {
-      return catalog.movies.filter((m) => watchlistIds.includes(m.id));
+      return watchlistIds
+        .map((id) => knownMoviesById[id])
+        .filter((m): m is Movie => Boolean(m));
     }
     return catalog.movies;
-  }, [activeNav, catalog.movies, watchlistIds]);
+  }, [activeNav, catalog.movies, knownMoviesById, watchlistIds]);
 
   const isFilteredGrid =
     activeNav === 'watchlist' ||
@@ -575,6 +799,44 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
     activeStudio !== 'all' ||
     activeNetwork !== 'all' ||
     sortBy !== 'POPULARITY';
+
+  useEffect(() => {
+    if (
+      !isFilteredGrid ||
+      activeNav === 'watchlist' ||
+      !autoLoadEnabled ||
+      !hasMore ||
+      isLoadingMore ||
+      isUpdatingCatalog ||
+      Boolean(loadMoreError)
+    ) {
+      return;
+    }
+
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          void handleLoadMore(false);
+        }
+      },
+      { rootMargin: '500px 0px' }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [
+    isFilteredGrid,
+    activeNav,
+    autoLoadEnabled,
+    hasMore,
+    isLoadingMore,
+    isUpdatingCatalog,
+    loadMoreError,
+    handleLoadMore,
+  ]);
 
   // Home rows (combining Movies + TV Series with global streaming providers)
   const trendingMovies = useMemo(() => catalog.movies.slice(0, 12), [catalog.movies]);
@@ -644,45 +906,48 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
       <TopNav
         activeSection={activeNav}
         onNavigate={handleNavigate}
+        onPrefetchSection={handlePrefetchSection}
         onOpenSearch={() => setIsSearchOpen(true)}
         onOpenSettings={() => setIsSettingsOpen(true)}
         isSettingsOpen={isSettingsOpen}
       />
 
       <main>
-        <motion.div
-          initial={{ opacity: 0.94 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.25 }}
-        >
-          <HeroSpotlight
-            movies={
-              catalog.movies.length > 0
-                ? [
-                    catalog.featured,
-                    ...catalog.movies.filter((m) => m.id !== catalog.featured.id),
-                  ].slice(0, 5)
-                : [catalog.featured]
-            }
-            isPaused={Boolean(
-              selectedMovie ||
-                playingTarget ||
-                isSearchOpen ||
-                isSettingsOpen ||
-                isInspectorOpen ||
-                !preferences.autoplayHero
-            )}
-            onWatch={(movie) => setPlayingTarget({ movie })}
-            onInspect={(movie) => setSelectedMovie(movie)}
-          />
-        </motion.div>
+        {!isFilteredGrid && (
+          <motion.div
+            initial={{ opacity: 0.94 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.2 }}
+          >
+            <HeroSpotlight
+              movies={
+                catalog.movies.length > 0
+                  ? [
+                      catalog.featured,
+                      ...catalog.movies.filter((m) => m.id !== catalog.featured.id),
+                    ].slice(0, 5)
+                  : [catalog.featured]
+              }
+              isPaused={Boolean(
+                selectedMovie ||
+                  playingTarget ||
+                  isSearchOpen ||
+                  isSettingsOpen ||
+                  isInspectorOpen ||
+                  !preferences.autoplayHero
+              )}
+              onWatch={(movie) => setPlayingTarget({ movie })}
+              onInspect={(movie) => setSelectedMovie(movie)}
+            />
+          </motion.div>
+        )}
 
         {/* Overlapping Content Rows / Filtered Grid */}
         <section
           ref={catalogRef}
           id="catalog-section"
           className={`relative z-20 mx-auto max-w-[1800px] pb-3 md:pb-5 ${
-            isFilteredGrid ? 'pt-24 md:pt-28' : '-mt-10 md:-mt-12'
+            isFilteredGrid ? 'pt-20 sm:pt-24 md:pt-28' : '-mt-10 md:-mt-12'
           }`}
         >
           {catalogError && (
@@ -814,7 +1079,13 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
             </div>
           ) : (
             /* Mode B: Filtered Grid (TV Series / Movies / New & Popular / My List) */
-            <div className="px-4 sm:px-7 md:px-10 lg:px-12 xl:px-14 2xl:px-16">
+            <motion.div
+              key={activeNav}
+              initial={{ opacity: 0.88, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18, ease: 'easeOut' }}
+              className="px-4 sm:px-7 md:px-10 lg:px-12 xl:px-14 2xl:px-16"
+            >
               <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
                 <h2 className="font-display text-3xl font-bold tracking-tight text-white">
                   {gridHeading}
@@ -913,7 +1184,19 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
                 )}
               </div>
 
-              {displayedMovies.length === 0 ? (
+              {isUpdatingCatalog ? (
+                <div
+                  aria-label="Loading titles"
+                  className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3 md:grid-cols-5 md:gap-3.5 lg:grid-cols-6 lg:gap-4 xl:grid-cols-7 2xl:grid-cols-8"
+                >
+                  {Array.from({ length: 14 }, (_, idx) => (
+                    <div
+                      key={idx}
+                      className="aspect-[2/3] w-full animate-pulse rounded-xl bg-white/[0.06] ring-1 ring-inset ring-white/10"
+                    />
+                  ))}
+                </div>
+              ) : displayedMovies.length === 0 ? (
                 <div className="my-12 flex flex-col items-center justify-center rounded-lg border border-white/10 bg-[#181818] px-6 py-16 text-center">
                   <Film className="h-8 w-8 text-[#808080]" aria-hidden="true" />
                   <h3 className="mt-4 font-display text-lg font-semibold text-white">
@@ -935,25 +1218,81 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
                   </button>
                 </div>
               ) : (
-                <div
-                  className={`grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3 md:grid-cols-5 md:gap-3.5 lg:grid-cols-6 lg:gap-4 xl:grid-cols-7 2xl:grid-cols-8 transition-opacity duration-200 ${
-                    isUpdatingCatalog ? 'opacity-60' : 'opacity-100'
-                  }`}
-                >
-                  {displayedMovies.map((movie) => (
-                    <MovieCard
-                      key={movie.id}
-                      movie={movie}
-                      variant="poster"
-                      isInWatchlist={watchlistSet.has(movie.id)}
-                      onSelect={(m) => setSelectedMovie(m)}
-                      onQuickPlay={(m) => setPlayingTarget({ movie: m })}
-                      onToggleWatchlist={handleToggleWatchlist}
-                    />
-                  ))}
-                </div>
+                <>
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3 md:grid-cols-5 md:gap-3.5 lg:grid-cols-6 lg:gap-4 xl:grid-cols-7 2xl:grid-cols-8">
+                    {displayedMovies.map((movie) => (
+                      <MovieCard
+                        key={movie.id}
+                        movie={movie}
+                        variant="poster"
+                        isInWatchlist={watchlistSet.has(movie.id)}
+                        onSelect={(m) => setSelectedMovie(m)}
+                        onQuickPlay={(m) => setPlayingTarget({ movie: m })}
+                        onToggleWatchlist={handleToggleWatchlist}
+                      />
+                    ))}
+                  </div>
+
+                  {activeNav !== 'watchlist' && (
+                    <div ref={loadMoreSentinelRef} className="mt-7 sm:mt-8 mb-4">
+                      {loadMoreError ? (
+                        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-5 text-center">
+                          <p className="text-xs text-white/70">{loadMoreError}</p>
+                          <button
+                            type="button"
+                            onClick={() => void handleLoadMore(true)}
+                            className="inline-flex items-center gap-2 rounded-full bg-white/15 px-5 py-2 text-xs font-semibold text-white ring-1 ring-inset ring-white/25 transition-all hover:bg-white/25"
+                          >
+                            Retry Load More
+                          </button>
+                        </div>
+                      ) : hasMore ? (
+                        !autoLoadEnabled ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleLoadMore(true)}
+                            disabled={isLoadingMore || isUpdatingCatalog}
+                            className="flex h-12 sm:h-[52px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl bg-white/[0.12] px-6 font-display text-sm sm:text-base font-bold tracking-tight text-white backdrop-blur-xl ring-1 ring-inset ring-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_12px_32px_rgba(0,0,0,0.4)] transition-all hover:bg-white/[0.18] hover:ring-white/40 active:scale-[0.99] disabled:cursor-wait disabled:opacity-70"
+                          >
+                            {isLoadingMore ? (
+                              <>
+                                <Loader2
+                                  className="h-4 w-4 animate-spin text-white/90"
+                                  aria-hidden="true"
+                                />
+                                <span>Loading more...</span>
+                              </>
+                            ) : (
+                              <span>Load More</span>
+                            )}
+                          </button>
+                        ) : (
+                          <div className="flex min-h-[56px] items-center justify-center py-4">
+                            {isLoadingMore ? (
+                              <div className="inline-flex items-center gap-2.5 rounded-full bg-white/[0.08] px-5 py-2.5 text-xs font-medium text-white/85 backdrop-blur-xl ring-1 ring-inset ring-white/15">
+                                <Loader2
+                                  className="h-4 w-4 animate-spin text-white"
+                                  aria-hidden="true"
+                                />
+                                <span>Loading more titles...</span>
+                              </div>
+                            ) : (
+                              <div className="h-4 w-full" aria-hidden="true" />
+                            )}
+                          </div>
+                        )
+                      ) : (
+                        currentPage > 1 && (
+                          <p className="py-4 text-center text-xs font-medium tracking-wide text-white/40">
+                            Showing all {displayedMovies.length} titles
+                          </p>
+                        )
+                      )}
+                    </div>
+                  )}
+                </>
               )}
-            </div>
+            </motion.div>
           )}
         </section>
       </main>
@@ -1053,6 +1392,7 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
           <MobileFloatingNav
             activeSection={activeNav}
             onNavigate={handleNavigate}
+            onPrefetchSection={handlePrefetchSection}
             onOpenSearch={() => setIsSearchOpen(true)}
           />
         )}

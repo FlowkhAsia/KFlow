@@ -7,12 +7,14 @@ import type { NavSection } from './TopNav';
 interface MobileFloatingNavProps {
   activeSection: NavSection;
   onNavigate: (section: NavSection) => void;
+  onPrefetchSection?: (section: NavSection) => void;
   onOpenSearch: () => void;
 }
 
 export default function MobileFloatingNav({
   activeSection,
   onNavigate,
+  onPrefetchSection,
   onOpenSearch,
 }: MobileFloatingNavProps) {
   const tabs: {
@@ -41,6 +43,9 @@ export default function MobileFloatingNav({
                 key={id}
                 type="button"
                 onClick={() => onNavigate(id)}
+                onTouchStart={() => onPrefetchSection?.(id)}
+                onMouseEnter={() => onPrefetchSection?.(id)}
+                onFocus={() => onPrefetchSection?.(id)}
                 aria-label={label}
                 title={label}
                 aria-current={isActive ? 'page' : undefined}

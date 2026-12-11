@@ -44,6 +44,7 @@ const TMDB_CACHE_MAX_ENTRIES = 250;
 const tmdbResponseCache = new Map<string, { expiresAt: number; data: unknown }>();
 const inflightTmdbRequests = new Map<string, Promise<unknown>>();
 const homePageCache = new Map<string, { expiresAt: number; payload: StreamingPagePayload }>();
+const catalogQueryCache = new Map<string, { expiresAt: number; payload: StreamingPagePayload }>();
 
 interface SubrequestBudget {
   used: number;
@@ -118,7 +119,7 @@ async function tmdbFetch<T>(
           ...(auth.header ? { Authorization: auth.header } : {}),
         },
         signal: AbortSignal.timeout(6000),
-        next: { revalidate: 900 },
+        cache: 'no-store',
       });
       if (!res.ok) return null;
       const json = (await res.json()) as T;
@@ -1147,6 +1148,83 @@ function buildCuratedShowcaseRows(
   return rows;
 }
 
+interface TmdbPaginatedResponse {
+  page?: number;
+  results?: TmdbMediaRaw[];
+  total_pages?: number;
+  total_results?: number;
+}
+
+const DISCOVER_GENRE_MAP: Record<string, { movie: string; tv: string }> = {
+  action: { movie: '28', tv: '10759' },
+  adventure: { movie: '12', tv: '10759' },
+  'action-adventure': { movie: '28|12', tv: '10759' },
+  animation: { movie: '16', tv: '16' },
+  comedy: { movie: '35', tv: '35' },
+  crime: { movie: '80', tv: '80' },
+  documentary: { movie: '99', tv: '99' },
+  drama: { movie: '18', tv: '18' },
+  family: { movie: '10751', tv: '10751' },
+  fantasy: { movie: '14', tv: '10765' },
+  history: { movie: '36', tv: '36|18' },
+  horror: { movie: '27', tv: '9648|10765' },
+  music: { movie: '10402', tv: '10402' },
+  mystery: { movie: '9648', tv: '9648' },
+  romance: { movie: '10749', tv: '10749|18' },
+  'sci-fi': { movie: '878', tv: '10765' },
+  'sci-fi-fantasy': { movie: '878|14', tv: '10765' },
+  thriller: { movie: '53', tv: '80|9648' },
+  war: { movie: '10752', tv: '10768' },
+  western: { movie: '37', tv: '37' },
+};
+
+const DISCOVER_PROVIDER_MAP: Record<string, string> = {
+  netflix: '8',
+  'amazon prime video': '9|119',
+  'prime video': '9|119',
+  'disney+': '337',
+  'disney plus': '337',
+  'apple tv': '350|2',
+  'apple tv+': '350|2',
+  max: '1899|384',
+  'hbo max': '1899|384',
+  hulu: '15',
+  'paramount+': '531',
+  'paramount plus': '531',
+  peacock: '386|387',
+  crunchyroll: '283',
+  mubi: '11',
+  'criterion channel': '258',
+};
+
+const BASELINE_FILTER_GENRES: Genre[] = [
+  { id: 28, name: 'Action', slug: 'action' },
+  { id: 12, name: 'Adventure', slug: 'adventure' },
+  { id: 16, name: 'Animation', slug: 'animation' },
+  { id: 35, name: 'Comedy', slug: 'comedy' },
+  { id: 80, name: 'Crime', slug: 'crime' },
+  { id: 99, name: 'Documentary', slug: 'documentary' },
+  { id: 18, name: 'Drama', slug: 'drama' },
+  { id: 14, name: 'Fantasy', slug: 'fantasy' },
+  { id: 27, name: 'Horror', slug: 'horror' },
+  { id: 9648, name: 'Mystery', slug: 'mystery' },
+  { id: 10749, name: 'Romance', slug: 'romance' },
+  { id: 878, name: 'Sci-Fi', slug: 'sci-fi' },
+  { id: 53, name: 'Thriller', slug: 'thriller' },
+];
+
+const BASELINE_PROVIDERS = [
+  'Apple TV+',
+  'Criterion Channel',
+  'Disney+',
+  'Hulu',
+  'Max',
+  'MUBI',
+  'Netflix',
+  'Paramount+',
+  'Prime Video',
+];
+
 export interface CatalogQueryArgs {
   region?: string | null;
   mediaType?: string | null;
@@ -1156,6 +1234,7 @@ export interface CatalogQueryArgs {
   network?: string | null;
   search?: string | null;
   sortBy?: string | null;
+  page?: number | null;
 }
 
 export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<StreamingPagePayload> {
@@ -1182,6 +1261,11 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
       : null;
   const searchQuery = args.search?.trim().slice(0, 120) || '';
   const sortBy = (args.sortBy?.toUpperCase() as SortOption) || 'POPULARITY';
+  const page =
+    typeof args.page === 'number' && Number.isFinite(args.page) && args.page >= 1
+      ? Math.min(500, Math.floor(args.page))
+      : 1;
+
   const isUnfilteredHome =
     !searchQuery &&
     !matchedStudio &&
@@ -1189,9 +1273,10 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
     mediaTypeFilter === 'ALL' &&
     (!genreFilter || genreFilter === 'all') &&
     (!providerFilter || providerFilter === 'all');
+  const isHomeShowcase = isUnfilteredHome && page === 1;
 
   const auth = getTmdbAuth();
-  const homeCacheKey = isUnfilteredHome ? `${region}:${sortBy}` : '';
+  const homeCacheKey = isHomeShowcase ? `${region}:${sortBy}` : '';
   if (auth && homeCacheKey) {
     const cachedHome = homePageCache.get(homeCacheKey);
     if (cachedHome && cachedHome.expiresAt > Date.now()) {
@@ -1202,127 +1287,57 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
     }
   }
 
+  const catalogCacheKey = !isHomeShowcase
+    ? `${region}|${mediaTypeFilter}|${genreFilter}|${providerFilter}|${studioFilter}|${networkFilter}|${searchQuery}|${sortBy}|${page}`
+    : '';
+  if (auth && catalogCacheKey) {
+    const cachedCatalog = catalogQueryCache.get(catalogCacheKey);
+    if (cachedCatalog && cachedCatalog.expiresAt > Date.now()) {
+      return {
+        ...cachedCatalog.payload,
+        resolvedInMs: Number((performance.now() - start).toFixed(2)),
+      };
+    }
+  }
+
   const budget: SubrequestBudget = { used: 0, limit: 44 };
   const studiosPromise = resolveStudios();
   const networksPromise = resolveNetworks();
+
   if (auth) {
-    const candidates: { id: number; mediaType: MediaType }[] = [];
-    let showcasePools: ShowcasePoolInput | undefined;
-
-    if (searchQuery) {
-      const searchRes = await tmdbFetch<{ results: TmdbMediaRaw[] }>(
-        '/search/multi',
-        {
-          query: searchQuery,
-          include_adult: 'false',
-          language: 'en-US',
-          page: '1',
-        },
-        budget
-      );
-      for (const r of searchRes?.results ?? []) {
-        if (r.media_type === 'movie' || r.media_type === 'tv') {
-          candidates.push({
-            id: r.id,
-            mediaType: r.media_type === 'tv' ? 'SERIES' : 'MOVIE',
-          });
-        }
-        if (candidates.length >= 16) break;
-      }
-    } else if (matchedStudio) {
-      const [studioMovies, studioTv] = await Promise.all([
-        tmdbFetch<{ results: TmdbMediaRaw[] }>(
-          '/discover/movie',
-          {
-            with_companies: matchedStudio.discoverCompanies,
-            sort_by: 'popularity.desc',
-            include_adult: 'false',
-            language: 'en-US',
-            page: '1',
-          },
-          budget
-        ),
-        tmdbFetch<{ results: TmdbMediaRaw[] }>(
-          '/discover/tv',
-          {
-            with_companies: matchedStudio.discoverCompanies,
-            sort_by: 'popularity.desc',
-            include_adult: 'false',
-            language: 'en-US',
-            page: '1',
-          },
-          budget
-        ),
-      ]);
-
-      const mList = studioMovies?.results ?? [];
-      const tList = studioTv?.results ?? [];
-      const maxLen = Math.max(mList.length, tList.length);
-      for (let i = 0; i < maxLen; i++) {
-        if (mList[i] && candidates.length < 20) {
-          candidates.push({ id: mList[i].id, mediaType: 'MOVIE' });
-        }
-        if (tList[i] && candidates.length < 20) {
-          candidates.push({ id: tList[i].id, mediaType: 'SERIES' });
-        }
-      }
-    } else if (matchedNetwork) {
-      const networkTv = await tmdbFetch<{ results: TmdbMediaRaw[] }>(
-        '/discover/tv',
-        {
-          with_networks: matchedNetwork.discoverNetworks,
-          sort_by: 'popularity.desc',
-          include_adult: 'false',
-          language: 'en-US',
-          page: '1',
-        },
-        budget
-      );
-
-      for (const item of networkTv?.results ?? []) {
-        candidates.push({ id: item.id, mediaType: 'SERIES' });
-        if (candidates.length >= 20) break;
-      }
-    } else {
+    // 1) Home showcase mode (Page 1, unfiltered ALL)
+    if (isHomeShowcase) {
+      const candidates: { id: number; mediaType: MediaType }[] = [];
       const [trendingMovies, nowPlayingMovies, topRatedMovies, trendingTv, topRatedTv] =
         await Promise.all([
-          tmdbFetch<{ results: TmdbMediaRaw[] }>(
+          tmdbFetch<TmdbPaginatedResponse>(
             '/trending/movie/week',
             { language: 'en-US' },
             budget
           ),
-          tmdbFetch<{ results: TmdbMediaRaw[] }>(
+          tmdbFetch<TmdbPaginatedResponse>(
             '/movie/now_playing',
-            {
-              language: 'en-US',
-              page: '1',
-            },
+            { language: 'en-US', page: '1' },
             budget
           ),
-          tmdbFetch<{ results: TmdbMediaRaw[] }>(
+          tmdbFetch<TmdbPaginatedResponse>(
             '/movie/top_rated',
-            {
-              language: 'en-US',
-              page: '1',
-            },
+            { language: 'en-US', page: '1' },
             budget
           ),
-          tmdbFetch<{ results: TmdbMediaRaw[] }>(
+          tmdbFetch<TmdbPaginatedResponse>(
             '/trending/tv/week',
             { language: 'en-US' },
             budget
           ),
-          tmdbFetch<{ results: TmdbMediaRaw[] }>(
+          tmdbFetch<TmdbPaginatedResponse>(
             '/tv/top_rated',
-            {
-              language: 'en-US',
-              page: '1',
-            },
+            { language: 'en-US', page: '1' },
             budget
           ),
         ]);
 
-      showcasePools = {
+      const showcasePools: ShowcasePoolInput = {
         topRatedMovies: topRatedMovies?.results ?? [],
         trendingMovies: trendingMovies?.results ?? [],
         nowPlayingMovies: nowPlayingMovies?.results ?? [],
@@ -1357,7 +1372,6 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
         }
       }
 
-      // Interleave 10 Movies + 10 Series (20 candidates total) to preserve subrequest headroom for Cloudflare Workers
       const maxLen = Math.max(dedupedMovies.length, dedupedTv.length);
       for (let i = 0; i < maxLen; i++) {
         if (dedupedMovies[i] && candidates.length < 20) {
@@ -1367,98 +1381,353 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
           candidates.push({ id: dedupedTv[i], mediaType: 'SERIES' });
         }
       }
-    }
 
-    if (candidates.length > 0) {
-      const detailedRaw = await mapWithConcurrency(candidates, 5, async (item) => {
-        const isSeriesItem = item.mediaType === 'SERIES';
-        const endpoint = isSeriesItem ? `/tv/${item.id}` : `/movie/${item.id}`;
-        const raw = await tmdbFetch<TmdbMediaRaw>(
-          endpoint,
+      if (candidates.length > 0) {
+        const detailedRaw = await mapWithConcurrency(candidates, 5, async (item) => {
+          const isSeriesItem = item.mediaType === 'SERIES';
+          const endpoint = isSeriesItem ? `/tv/${item.id}` : `/movie/${item.id}`;
+          const raw = await tmdbFetch<TmdbMediaRaw>(
+            endpoint,
+            {
+              append_to_response: isSeriesItem
+                ? 'credits,videos,watch/providers,recommendations,similar,images,season/1'
+                : 'credits,videos,watch/providers,recommendations,similar,images',
+              include_image_language: 'en,xx,null',
+            },
+            budget
+          );
+          return raw ? { raw, mediaType: item.mediaType } : null;
+        });
+
+        let items = detailedRaw
+          .filter((d): d is { raw: TmdbMediaRaw; mediaType: MediaType } => Boolean(d))
+          .map((d, idx) => mapTmdbMedia(d.raw, d.mediaType, region, idx));
+
+        if (items.length > 0) {
+          const providerSet = new Set<string>(BASELINE_PROVIDERS);
+          const genreMap = new Map<string, Genre & { count: number }>();
+
+          for (const g of BASELINE_FILTER_GENRES) {
+            genreMap.set(g.slug, { ...g, count: 0 });
+          }
+
+          for (const m of items) {
+            for (const g of m.genres) {
+              const existing = genreMap.get(g.slug);
+              if (existing) existing.count += 1;
+              else genreMap.set(g.slug, { ...g, count: 1 });
+            }
+            for (const p of [...m.watchAvailability.flatrate, ...m.watchAvailability.rent]) {
+              providerSet.add(p.providerName);
+            }
+          }
+
+          const featured = items[0];
+          if (sortBy === 'RATING') {
+            items = [...items].sort((a, b) => b.voteAverage - a.voteAverage);
+          } else if (sortBy === 'RELEASE_YEAR') {
+            items = [...items].sort((a, b) => b.releaseYear - a.releaseYear);
+          } else {
+            items = [...items].sort((a, b) => b.popularity - a.popularity);
+          }
+
+          const hydratedById = new Map(items.map((m) => [m.id, m]));
+          const [studios, networks] = await Promise.all([studiosPromise, networksPromise]);
+          const networkRows = buildCuratedShowcaseRows(region, hydratedById, items, showcasePools);
+
+          const livePayload: StreamingPagePayload = {
+            featured,
+            movies: items,
+            totalCount: items.length,
+            page: 1,
+            totalPages: 500,
+            hasMore: true,
+            genres: Array.from(genreMap.values()),
+            availableProviders: Array.from(providerSet).sort(),
+            studios,
+            networks,
+            networkRows,
+            region,
+            dataSource: 'TMDB_LIVE',
+            resolvedInMs: Number((performance.now() - start).toFixed(2)),
+          };
+
+          if (homeCacheKey) {
+            homePageCache.set(homeCacheKey, {
+              expiresAt: Date.now() + TMDB_CACHE_TTL_MS,
+              payload: livePayload,
+            });
+          }
+
+          return livePayload;
+        }
+      }
+    } else {
+      // 2) Paginated / Filtered Grid Mode (Movies / Series / Popular / Studios / Networks / Page > 1)
+      const genreMapping =
+        genreFilter && genreFilter !== 'all' ? DISCOVER_GENRE_MAP[genreFilter] ?? null : null;
+      const tmdbProviderId =
+        providerFilter && providerFilter !== 'all'
+          ? DISCOVER_PROVIDER_MAP[providerFilter] ?? null
+          : null;
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const effectiveMedia: 'ALL' | MediaType =
+        matchedNetwork && mediaTypeFilter === 'ALL' ? 'SERIES' : mediaTypeFilter;
+
+      const discoverList: { raw: TmdbMediaRaw; mediaType: MediaType }[] = [];
+      let totalPages = 1;
+      let totalResults = 0;
+
+      if (searchQuery) {
+        const searchRes = await tmdbFetch<TmdbPaginatedResponse>(
+          '/search/multi',
           {
-            append_to_response: isSeriesItem
-              ? 'credits,videos,watch/providers,recommendations,similar,images,season/1'
-              : 'credits,videos,watch/providers,recommendations,similar,images',
-            include_image_language: 'en,xx,null',
+            query: searchQuery,
+            include_adult: 'false',
+            language: 'en-US',
+            page: String(page),
           },
           budget
         );
-        return raw ? { raw, mediaType: item.mediaType } : null;
-      });
+        for (const r of searchRes?.results ?? []) {
+          if (r.media_type === 'movie' || r.media_type === 'tv') {
+            const mt: MediaType = r.media_type === 'tv' ? 'SERIES' : 'MOVIE';
+            if (effectiveMedia === 'ALL' || effectiveMedia === mt) {
+              discoverList.push({ raw: r, mediaType: mt });
+            }
+          }
+        }
+        totalPages = Math.min(searchRes?.total_pages ?? 1, 500);
+        totalResults = searchRes?.total_results ?? discoverList.length;
+      } else if (effectiveMedia === 'MOVIE') {
+        const movieParams: Record<string, string> = {
+          sort_by:
+            sortBy === 'RATING'
+              ? 'vote_average.desc'
+              : sortBy === 'RELEASE_YEAR'
+              ? 'primary_release_date.desc'
+              : 'popularity.desc',
+          include_adult: 'false',
+          language: 'en-US',
+          page: String(page),
+        };
+        if (sortBy === 'RATING') {
+          movieParams['vote_count.gte'] = '200';
+        } else if (sortBy === 'RELEASE_YEAR') {
+          movieParams['primary_release_date.lte'] = todayIso;
+          movieParams['vote_count.gte'] = '5';
+        }
+        if (genreMapping) {
+          movieParams.with_genres = genreMapping.movie;
+        }
+        if (matchedStudio) {
+          movieParams.with_companies = matchedStudio.discoverCompanies;
+        }
+        if (tmdbProviderId) {
+          movieParams.with_watch_providers = tmdbProviderId;
+          movieParams.watch_region = region === 'ALL' ? 'US' : region;
+        }
 
-      let items = detailedRaw
-        .filter((d): d is { raw: TmdbMediaRaw; mediaType: MediaType } => Boolean(d))
-        .map((d, idx) => mapTmdbMedia(d.raw, d.mediaType, region, idx));
+        const res = await tmdbFetch<TmdbPaginatedResponse>('/discover/movie', movieParams, budget);
+        const resultsWithPoster = (res?.results ?? []).filter((r) => Boolean(r.poster_path));
+        const finalRaw =
+          resultsWithPoster.length > 0 ? resultsWithPoster : res?.results ?? [];
+        for (const r of finalRaw) {
+          discoverList.push({ raw: r, mediaType: 'MOVIE' });
+        }
+        totalPages = Math.min(res?.total_pages ?? 1, 500);
+        totalResults = res?.total_results ?? discoverList.length;
+      } else if (effectiveMedia === 'SERIES') {
+        const tvParams: Record<string, string> = {
+          sort_by:
+            sortBy === 'RATING'
+              ? 'vote_average.desc'
+              : sortBy === 'RELEASE_YEAR'
+              ? 'first_air_date.desc'
+              : 'popularity.desc',
+          include_adult: 'false',
+          language: 'en-US',
+          page: String(page),
+        };
+        if (sortBy === 'RATING') {
+          tvParams['vote_count.gte'] = '100';
+        } else if (sortBy === 'RELEASE_YEAR') {
+          tvParams['first_air_date.lte'] = todayIso;
+          tvParams['vote_count.gte'] = '5';
+        }
+        if (genreMapping) {
+          tvParams.with_genres = genreMapping.tv;
+        }
+        if (matchedStudio) {
+          tvParams.with_companies = matchedStudio.discoverCompanies;
+        }
+        if (matchedNetwork) {
+          tvParams.with_networks = matchedNetwork.discoverNetworks;
+        }
+        if (tmdbProviderId) {
+          tvParams.with_watch_providers = tmdbProviderId;
+          tvParams.watch_region = region === 'ALL' ? 'US' : region;
+        }
 
-      if (items.length > 0) {
-        const providerSet = new Set<string>();
-        const genreCounts = new Map<string, Genre & { count: number }>();
+        const res = await tmdbFetch<TmdbPaginatedResponse>('/discover/tv', tvParams, budget);
+        const resultsWithPoster = (res?.results ?? []).filter((r) => Boolean(r.poster_path));
+        const finalRaw =
+          resultsWithPoster.length > 0 ? resultsWithPoster : res?.results ?? [];
+        for (const r of finalRaw) {
+          discoverList.push({ raw: r, mediaType: 'SERIES' });
+        }
+        totalPages = Math.min(res?.total_pages ?? 1, 500);
+        totalResults = res?.total_results ?? discoverList.length;
+      } else {
+        // effectiveMedia === 'ALL'
+        const isPurePopularTrending =
+          !matchedStudio && !genreMapping && !tmdbProviderId && sortBy === 'POPULARITY';
+
+        if (isPurePopularTrending) {
+          const res = await tmdbFetch<TmdbPaginatedResponse>(
+            '/trending/all/week',
+            { language: 'en-US', page: String(page) },
+            budget
+          );
+          for (const r of res?.results ?? []) {
+            if ((r.media_type === 'movie' || r.media_type === 'tv') && r.poster_path) {
+              discoverList.push({
+                raw: r,
+                mediaType: r.media_type === 'tv' ? 'SERIES' : 'MOVIE',
+              });
+            }
+          }
+          totalPages = Math.min(res?.total_pages ?? 1, 500);
+          totalResults = res?.total_results ?? discoverList.length;
+        } else {
+          const movieParams: Record<string, string> = {
+            sort_by:
+              sortBy === 'RATING'
+                ? 'vote_average.desc'
+                : sortBy === 'RELEASE_YEAR'
+                ? 'primary_release_date.desc'
+                : 'popularity.desc',
+            include_adult: 'false',
+            language: 'en-US',
+            page: String(page),
+          };
+          const tvParams: Record<string, string> = {
+            sort_by:
+              sortBy === 'RATING'
+                ? 'vote_average.desc'
+                : sortBy === 'RELEASE_YEAR'
+                ? 'first_air_date.desc'
+                : 'popularity.desc',
+            include_adult: 'false',
+            language: 'en-US',
+            page: String(page),
+          };
+          if (sortBy === 'RATING') {
+            movieParams['vote_count.gte'] = '200';
+            tvParams['vote_count.gte'] = '100';
+          } else if (sortBy === 'RELEASE_YEAR') {
+            movieParams['primary_release_date.lte'] = todayIso;
+            movieParams['vote_count.gte'] = '5';
+            tvParams['first_air_date.lte'] = todayIso;
+            tvParams['vote_count.gte'] = '5';
+          }
+          if (genreMapping) {
+            movieParams.with_genres = genreMapping.movie;
+            tvParams.with_genres = genreMapping.tv;
+          }
+          if (matchedStudio) {
+            movieParams.with_companies = matchedStudio.discoverCompanies;
+            tvParams.with_companies = matchedStudio.discoverCompanies;
+          }
+          if (tmdbProviderId) {
+            movieParams.with_watch_providers = tmdbProviderId;
+            movieParams.watch_region = region === 'ALL' ? 'US' : region;
+            tvParams.with_watch_providers = tmdbProviderId;
+            tvParams.watch_region = region === 'ALL' ? 'US' : region;
+          }
+
+          const [movieRes, tvRes] = await Promise.all([
+            tmdbFetch<TmdbPaginatedResponse>('/discover/movie', movieParams, budget),
+            tmdbFetch<TmdbPaginatedResponse>('/discover/tv', tvParams, budget),
+          ]);
+
+          const mList = (movieRes?.results ?? []).filter((r) => Boolean(r.poster_path));
+          const tList = (tvRes?.results ?? []).filter((r) => Boolean(r.poster_path));
+          const maxLen = Math.max(mList.length, tList.length);
+          for (let i = 0; i < maxLen; i++) {
+            if (mList[i] && discoverList.length < 20) {
+              discoverList.push({ raw: mList[i], mediaType: 'MOVIE' });
+            }
+            if (tList[i] && discoverList.length < 20) {
+              discoverList.push({ raw: tList[i], mediaType: 'SERIES' });
+            }
+          }
+          totalPages = Math.min(
+            Math.max(movieRes?.total_pages ?? 1, tvRes?.total_pages ?? 1),
+            500
+          );
+          totalResults =
+            (movieRes?.total_results ?? mList.length) +
+            (tvRes?.total_results ?? tList.length);
+        }
+      }
+
+      // Filtered / Paginated discover pages map directly from the list response (~80ms single request);
+      // MovieDetailModal hydrates full credits/trailers/seasons on demand when a card is opened.
+      const items = discoverList.map((item, idx) =>
+        mapTmdbMedia(item.raw, item.mediaType, region, idx)
+      );
+      const [studios, networks] = await Promise.all([studiosPromise, networksPromise]);
+
+      if (items.length > 0 || page > 1) {
+        const providerSet = new Set<string>(BASELINE_PROVIDERS);
+        const genreMap = new Map<string, Genre & { count: number }>();
+
+        for (const g of BASELINE_FILTER_GENRES) {
+          genreMap.set(g.slug, { ...g, count: 0 });
+        }
 
         for (const m of items) {
           for (const g of m.genres) {
-            const existing = genreCounts.get(g.slug);
+            const existing = genreMap.get(g.slug);
             if (existing) existing.count += 1;
-            else genreCounts.set(g.slug, { ...g, count: 1 });
+            else genreMap.set(g.slug, { ...g, count: 1 });
           }
           for (const p of [...m.watchAvailability.flatrate, ...m.watchAvailability.rent]) {
             providerSet.add(p.providerName);
           }
         }
 
-        const featured = items[0];
-
-        if (mediaTypeFilter === 'MOVIE' || mediaTypeFilter === 'SERIES') {
-          items = items.filter((m) => m.mediaType === mediaTypeFilter);
-        }
-        if (genreFilter && genreFilter !== 'all') {
-          items = items.filter((m) => m.genres.some((g) => g.slug === genreFilter));
-        }
-        if (providerFilter && providerFilter !== 'all') {
-          items = items.filter((m) =>
-            [
-              ...m.watchAvailability.flatrate,
-              ...m.watchAvailability.rent,
-              ...m.watchAvailability.buy,
-            ].some((p) => p.providerName.toLowerCase() === providerFilter)
-          );
-        }
-
-        if (sortBy === 'RATING') {
-          items = [...items].sort((a, b) => b.voteAverage - a.voteAverage);
-        } else if (sortBy === 'RELEASE_YEAR') {
-          items = [...items].sort((a, b) => b.releaseYear - a.releaseYear);
-        } else {
-          items = [...items].sort((a, b) => b.popularity - a.popularity);
-        }
-
-        const hydratedById = new Map(items.map((m) => [m.id, m]));
-        const [studios, networks] = await Promise.all([studiosPromise, networksPromise]);
-        const networkRows = isUnfilteredHome
-          ? buildCuratedShowcaseRows(region, hydratedById, items, showcasePools)
-          : [];
-
-        const livePayload: StreamingPagePayload = {
-          featured,
+        const fallbackFeatured = hydrateCuratedMovie(CURATED_MOVIES[0], region);
+        const filteredPayload: StreamingPagePayload = {
+          featured: items[0] ?? fallbackFeatured,
           movies: items,
-          totalCount: items.length,
-          genres: Array.from(genreCounts.values()),
+          totalCount: totalResults || items.length,
+          page,
+          totalPages,
+          hasMore: page < totalPages && items.length > 0,
+          genres: Array.from(genreMap.values()),
           availableProviders: Array.from(providerSet).sort(),
           studios,
           networks,
-          networkRows,
+          networkRows: [],
           region,
           dataSource: 'TMDB_LIVE',
           resolvedInMs: Number((performance.now() - start).toFixed(2)),
         };
 
-        if (homeCacheKey) {
-          homePageCache.set(homeCacheKey, {
+        if (catalogCacheKey) {
+          if (catalogQueryCache.size >= 150) {
+            const oldestKey = catalogQueryCache.keys().next().value;
+            if (oldestKey) catalogQueryCache.delete(oldestKey);
+          }
+          catalogQueryCache.set(catalogCacheKey, {
             expiresAt: Date.now() + TMDB_CACHE_TTL_MS,
-            payload: livePayload,
+            payload: filteredPayload,
           });
         }
 
-        return livePayload;
+        return filteredPayload;
       }
     }
   }
@@ -1519,14 +1788,17 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
 
   const hydratedById = new Map(allHydrated.map((m) => [m.id, m]));
   const [studios, networks] = await Promise.all([studiosPromise, networksPromise]);
-  const networkRows = isUnfilteredHome
+  const networkRows = isHomeShowcase
     ? buildCuratedShowcaseRows(region, hydratedById, allHydrated)
     : [];
 
   return {
     featured: allHydrated[0],
-    movies: filtered,
+    movies: page === 1 ? filtered : [],
     totalCount: filtered.length,
+    page,
+    totalPages: 1,
+    hasMore: false,
     genres: Array.from(genreCounts.values()),
     availableProviders: Array.from(providerSet).sort(),
     studios,

@@ -180,6 +180,9 @@ export interface StreamingPagePayload {
   featured: Movie;
   movies: Movie[];
   totalCount: number;
+  page?: number;
+  totalPages?: number;
+  hasMore?: boolean;
   genres: Genre[];
   availableProviders: string[];
   studios: Studio[];

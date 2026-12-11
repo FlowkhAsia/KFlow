@@ -8,6 +8,7 @@ export type NavSection = 'discover' | 'series' | 'movies' | 'popular' | 'watchli
 interface TopNavProps {
   activeSection: NavSection;
   onNavigate: (section: NavSection) => void;
+  onPrefetchSection?: (section: NavSection) => void;
   onOpenSearch: () => void;
   onOpenSettings: () => void;
   isSettingsOpen?: boolean;
@@ -16,6 +17,7 @@ interface TopNavProps {
 export default function TopNav({
   activeSection,
   onNavigate,
+  onPrefetchSection,
   onOpenSearch,
   onOpenSettings,
   isSettingsOpen = false,
@@ -51,6 +53,9 @@ export default function TopNav({
                 key={id}
                 type="button"
                 onClick={() => onNavigate(id)}
+                onMouseEnter={() => onPrefetchSection?.(id)}
+                onFocus={() => onPrefetchSection?.(id)}
+                onTouchStart={() => onPrefetchSection?.(id)}
                 aria-current={isActive ? 'page' : undefined}
                 className={`relative inline-flex items-center justify-center rounded-full px-4 py-1.5 text-[14px] tracking-[-0.01em] transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
                   isActive

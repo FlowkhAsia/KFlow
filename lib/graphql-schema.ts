@@ -173,6 +173,9 @@ export const STREAMING_SCHEMA_SDL = /* GraphQL */ `
     featured: Movie!
     movies: [Movie!]!
     totalCount: Int!
+    page: Int!
+    totalPages: Int!
+    hasMore: Boolean!
     genres: [Genre!]!
     availableProviders: [String!]!
     studios: [Studio!]!
@@ -193,6 +196,7 @@ export const STREAMING_SCHEMA_SDL = /* GraphQL */ `
       network: String
       search: String
       sortBy: String = "POPULARITY"
+      page: Int = 1
     ): StreamingPagePayload!
 
     movie(id: ID!, region: String = "ALL"): Movie
@@ -219,6 +223,7 @@ const rootValue = {
     network?: string;
     search?: string;
     sortBy?: string;
+    page?: number;
   }) => {
     return resolveStreamingPage(args);
   },
@@ -274,6 +279,7 @@ export const SSR_STREAMING_PAGE_QUERY = /* GraphQL */ `
     $network: String
     $search: String
     $sortBy: String = "POPULARITY"
+    $page: Int = 1
   ) {
     streamingPage(
       region: $region
@@ -284,11 +290,15 @@ export const SSR_STREAMING_PAGE_QUERY = /* GraphQL */ `
       network: $network
       search: $search
       sortBy: $sortBy
+      page: $page
     ) {
       region
       dataSource
       resolvedInMs
       totalCount
+      page
+      totalPages
+      hasMore
       availableProviders
       studios {
         id
