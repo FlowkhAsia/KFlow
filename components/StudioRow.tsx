@@ -12,6 +12,7 @@ interface StudioRowProps {
   studios: BrandShowcaseItem[];
   activeStudioSlug?: string;
   onSelectStudio: (studio: BrandShowcaseItem) => void;
+  onPrefetchStudio?: (studio: BrandShowcaseItem) => void;
 }
 
 export default function StudioRow({
@@ -19,6 +20,7 @@ export default function StudioRow({
   studios,
   activeStudioSlug,
   onSelectStudio,
+  onPrefetchStudio,
 }: StudioRowProps) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [failedLogos, setFailedLogos] = useState<Record<number, boolean>>({});
@@ -130,6 +132,8 @@ export default function StudioRow({
               <button
                 key={studio.id}
                 type="button"
+                onMouseEnter={() => onPrefetchStudio?.(studio)}
+                onTouchStart={() => onPrefetchStudio?.(studio)}
                 onClick={() => onSelectStudio(studio)}
                 aria-label={`Explore ${studio.name}`}
                 aria-pressed={isSelected}

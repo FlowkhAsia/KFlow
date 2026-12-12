@@ -907,6 +907,7 @@ interface NetworkConfig {
   slug: string;
   name: string;
   discoverNetworks: string;
+  discoverMovieProviders: string;
   accentColor: string;
   invertLogo?: boolean;
   fallbackLogoPath: string;
@@ -918,6 +919,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     slug: 'netflix',
     name: 'Netflix',
     discoverNetworks: '213',
+    discoverMovieProviders: '8',
     accentColor: '#E50914',
     invertLogo: false,
     fallbackLogoPath: '/wwemzKWzjKYJFfCeiB57q3r4Bcm.png',
@@ -927,6 +929,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     slug: 'apple-tv-plus',
     name: 'Apple TV+',
     discoverNetworks: '2552',
+    discoverMovieProviders: '350',
     accentColor: '#F5F5F7',
     invertLogo: true,
     fallbackLogoPath: '/bngHRFi794mnMq34gfVcm9nDxN1.png',
@@ -936,6 +939,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     slug: 'hbo',
     name: 'HBO',
     discoverNetworks: '49|6783',
+    discoverMovieProviders: '1899|384',
     accentColor: '#A855F7',
     invertLogo: true,
     fallbackLogoPath: '/tuomPhY2UtuPTqqFnKMVHvSb724.png',
@@ -945,6 +949,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     slug: 'disney-plus',
     name: 'Disney+',
     discoverNetworks: '2739',
+    discoverMovieProviders: '337',
     accentColor: '#1D4ED8',
     invertLogo: true,
     fallbackLogoPath: '/1edZOYAfoyZyZ3rklNSiUpXX30Q.png',
@@ -954,6 +959,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     slug: 'prime-video',
     name: 'Prime Video',
     discoverNetworks: '1024',
+    discoverMovieProviders: '9|119',
     accentColor: '#00A8E1',
     invertLogo: false,
     fallbackLogoPath: '/w7HfLNm9CWwRmAMU58udl2L7We7.png',
@@ -963,6 +969,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     slug: 'hulu',
     name: 'Hulu',
     discoverNetworks: '453',
+    discoverMovieProviders: '15',
     accentColor: '#1CE783',
     invertLogo: false,
     fallbackLogoPath: '/pqUTCleNUiTLAVlelGxUgWn1ELh.png',
@@ -972,6 +979,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     slug: 'paramount-plus',
     name: 'Paramount+',
     discoverNetworks: '4330',
+    discoverMovieProviders: '531',
     accentColor: '#0064FF',
     invertLogo: false,
     fallbackLogoPath: '/fi83B1oztoS47xxcemFdPMhIzK.png',
@@ -981,6 +989,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     slug: 'peacock',
     name: 'Peacock',
     discoverNetworks: '3353',
+    discoverMovieProviders: '386|387',
     accentColor: '#FACC15',
     invertLogo: true,
     fallbackLogoPath: '/gIAcGTjKKr0KOHL5s4O36roJ8p7.png',
@@ -990,6 +999,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     slug: 'fx',
     name: 'FX',
     discoverNetworks: '88',
+    discoverMovieProviders: '384|15',
     accentColor: '#E4E4E7',
     invertLogo: true,
     fallbackLogoPath: '/aexGjtcs42DgRtZh7zOxayiry4J.png',
@@ -999,6 +1009,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     slug: 'amc',
     name: 'AMC',
     discoverNetworks: '174',
+    discoverMovieProviders: '526|528',
     accentColor: '#F59E0B',
     invertLogo: true,
     fallbackLogoPath: '/pmvRmATOCaDykE6JrVoeYxlFHw3.png',
@@ -1008,6 +1019,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     slug: 'showtime',
     name: 'Showtime',
     discoverNetworks: '67',
+    discoverMovieProviders: '37|531',
     accentColor: '#EF4444',
     invertLogo: false,
     fallbackLogoPath: '/257LvQnSLHJAWf6rtJjJbxRkJhL.png',
@@ -1017,6 +1029,7 @@ const NETWORK_REGISTRY: NetworkConfig[] = [
     slug: 'crunchyroll',
     name: 'Crunchyroll',
     discoverNetworks: '1112',
+    discoverMovieProviders: '283',
     accentColor: '#F47521',
     invertLogo: false,
     fallbackLogoPath: '/qqyXcZlJQKlRmAD1TCKV7mGLQlt.png',
@@ -1494,8 +1507,7 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
           ? DISCOVER_TV_NETWORK_BY_SERVICE[providerFilter] ?? null
           : null;
       const todayIso = new Date().toISOString().slice(0, 10);
-      const effectiveMedia: 'ALL' | MediaType =
-        matchedNetwork && mediaTypeFilter === 'ALL' ? 'SERIES' : mediaTypeFilter;
+      const effectiveMedia: 'ALL' | MediaType = mediaTypeFilter;
 
       const discoverList: { raw: TmdbMediaRaw; mediaType: MediaType }[] = [];
       let totalPages = 1;
@@ -1548,6 +1560,9 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
         }
         if (tmdbProviderId) {
           movieParams.with_watch_providers = tmdbProviderId;
+          movieParams.watch_region = region === 'ALL' ? 'US' : region;
+        } else if (matchedNetwork) {
+          movieParams.with_watch_providers = matchedNetwork.discoverMovieProviders;
           movieParams.watch_region = region === 'ALL' ? 'US' : region;
         }
 
@@ -1605,7 +1620,11 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
       } else {
         // effectiveMedia === 'ALL'
         const isPurePopularTrending =
-          !matchedStudio && !genreMapping && !tmdbProviderId && sortBy === 'POPULARITY';
+          !matchedStudio &&
+          !matchedNetwork &&
+          !genreMapping &&
+          !tmdbProviderId &&
+          sortBy === 'POPULARITY';
 
         if (isPurePopularTrending) {
           const res = await tmdbFetch<TmdbPaginatedResponse>(
@@ -1663,7 +1682,11 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
             movieParams.with_companies = matchedStudio.discoverCompanies;
             tvParams.with_companies = matchedStudio.discoverCompanies;
           }
-          if (tmdbProviderId) {
+          if (matchedNetwork) {
+            movieParams.with_watch_providers = matchedNetwork.discoverMovieProviders;
+            movieParams.watch_region = region === 'ALL' ? 'US' : region;
+            tvParams.with_networks = matchedNetwork.discoverNetworks;
+          } else if (tmdbProviderId) {
             movieParams.with_watch_providers = tmdbProviderId;
             movieParams.watch_region = region === 'ALL' ? 'US' : region;
             if (tvNetworkByService) {
@@ -1802,6 +1825,21 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
     filtered = filtered.filter((m) =>
       [...m.watchAvailability.flatrate, ...m.watchAvailability.rent, ...m.watchAvailability.buy].some(
         (p) => p.providerName.toLowerCase() === providerFilter
+      )
+    );
+  }
+
+  if (matchedNetwork) {
+    const netName = matchedNetwork.name.toLowerCase();
+    filtered = filtered.filter((m) =>
+      [...m.watchAvailability.flatrate, ...m.watchAvailability.rent, ...m.watchAvailability.buy].some(
+        (p) => {
+          const pName = p.providerName.toLowerCase();
+          return (
+            pName.includes(netName) ||
+            (netName === 'hbo' && (pName === 'max' || pName.includes('hbo')))
+          );
+        }
       )
     );
   }

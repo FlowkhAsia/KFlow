@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import { ChevronDown, Film, Loader2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -246,6 +247,7 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isInspectorOpen, setIsInspectorOpen] = useState(false);
   const [latestTrace, setLatestTrace] = useState<GraphQLTrace | null>(null);
+  const [failedHeaderLogos, setFailedHeaderLogos] = useState<Record<string, boolean>>({});
 
   const handleToggleWatchlist = useCallback(
     (movieId: string) => {
@@ -607,13 +609,15 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
     const enteringGrid = activeNav === 'watchlist' || activeNav === 'discover';
     setActiveNetwork(nextNetwork);
     setActiveStudio('all');
-    setActiveMediaType(nextNetwork === 'all' ? 'ALL' : 'SERIES');
+    setActiveMediaType('ALL');
     setActiveGenre('all');
     setActiveProvider('all');
     setSortBy('POPULARITY');
-    if (enteringGrid) setActiveNav('series');
+    if (nextNetwork !== 'all' || enteringGrid) {
+      setActiveNav('popular');
+    }
     void fetchCatalogViaGraphQL({
-      mediaType: nextNetwork === 'all' ? 'ALL' : 'SERIES',
+      mediaType: 'ALL',
       genre: 'all',
       provider: 'all',
       studio: 'all',
@@ -623,6 +627,18 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
     if (nextNetwork !== 'all') {
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
+  };
+
+  const handleMediaTypeFilterChange = (nextMediaType: MediaFilter) => {
+    setActiveMediaType(nextMediaType);
+    void fetchCatalogViaGraphQL({
+      mediaType: nextMediaType,
+      genre: activeGenre,
+      provider: activeProvider,
+      studio: activeStudio,
+      network: activeNetwork,
+      sortBy,
+    });
   };
 
   const handleSortChange = (nextSort: SortOption) => {
@@ -957,6 +973,46 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
     return slugMap[activeNetwork] ?? 'all';
   }, [activeNetwork, activeProvider]);
 
+  const activeServiceLabel =
+    activeUnifiedServiceValue !== 'all'
+      ? unifiedServiceOptions.find((opt) => opt.value === activeUnifiedServiceValue)?.label ??
+        selectedNetworkObj?.name ??
+        null
+      : null;
+
+  const selectedServiceNetworkObj = useMemo(() => {
+    if (activeUnifiedServiceValue === 'all') return null;
+    const serviceToSlug: Record<string, string> = {
+      netflix: 'netflix',
+      'apple tv+': 'apple-tv-plus',
+      max: 'hbo',
+      'disney+': 'disney-plus',
+      'prime video': 'prime-video',
+      hulu: 'hulu',
+      'paramount+': 'paramount-plus',
+      peacock: 'peacock',
+      fx: 'fx',
+      amc: 'amc',
+      showtime: 'showtime',
+      crunchyroll: 'crunchyroll',
+    };
+    const matchedSlug = serviceToSlug[activeUnifiedServiceValue];
+    if (!matchedSlug) return null;
+    return networksList.find((n) => n.slug === matchedSlug) ?? null;
+  }, [activeUnifiedServiceValue, networksList]);
+
+  const headerBrandObj: Studio | Network | null =
+    activeNav === 'watchlist'
+      ? null
+      : selectedStudioObj ?? selectedNetworkObj ?? selectedServiceNetworkObj;
+
+  const headerBrandLogoKey = headerBrandObj
+    ? `${headerBrandObj.id}-${headerBrandObj.slug}`
+    : '';
+  const showHeaderBrandLogo = Boolean(
+    headerBrandObj?.logoUrl && !failedHeaderLogos[headerBrandLogoKey]
+  );
+
   const gridHeading =
     activeNav === 'watchlist'
       ? 'My List'
@@ -968,6 +1024,8 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
       ? 'TV Series'
       : activeNav === 'movies'
       ? 'Movies'
+      : activeServiceLabel
+      ? activeServiceLabel
       : 'New & Popular';
 
   return (
@@ -1049,6 +1107,17 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
                   studios={studiosList}
                   activeStudioSlug={activeStudio}
                   onSelectStudio={(studio) => handleStudioChange(studio.slug)}
+                  onPrefetchStudio={(studio) =>
+                    prefetchCatalogSlice({
+                      mediaType: 'ALL',
+                      genre: 'all',
+                      provider: 'all',
+                      studio: studio.slug,
+                      network: 'all',
+                      sortBy: 'POPULARITY',
+                      page: 1,
+                    })
+                  }
                 />
               )}
 
@@ -1071,6 +1140,17 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
                   studios={networksList}
                   activeStudioSlug={activeNetwork}
                   onSelectStudio={(network) => handleNetworkChange(network.slug)}
+                  onPrefetchStudio={(network) =>
+                    prefetchCatalogSlice({
+                      mediaType: 'ALL',
+                      genre: 'all',
+                      provider: 'all',
+                      studio: 'all',
+                      network: network.slug,
+                      sortBy: 'POPULARITY',
+                      page: 1,
+                    })
+                  }
                 />
               )}
 
@@ -1155,13 +1235,72 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
               transition={{ duration: 0.18, ease: 'easeOut' }}
               className="px-4 sm:px-7 md:px-10 lg:px-12 xl:px-14 2xl:px-16"
             >
-              <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-                <h2 className="font-display text-3xl font-bold tracking-tight text-white">
-                  {gridHeading}
-                </h2>
+              <div className="mb-7 sm:mb-8 flex flex-col items-start justify-between gap-4 sm:flex-row sm:flex-wrap sm:items-center">
+                {headerBrandObj && showHeaderBrandLogo ? (
+                  <h2 className="relative flex items-center gap-3.5">
+                    <span className="sr-only">{headerBrandObj.name}</span>
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -inset-x-4 -inset-y-2 rounded-full opacity-30 blur-xl"
+                      style={{
+                        background: `radial-gradient(ellipse at 35% 50%, ${headerBrandObj.accentColor}66 0%, transparent 72%)`,
+                      }}
+                    />
+                    <Image
+                      key={headerBrandLogoKey}
+                      src={headerBrandObj.logoUrl!}
+                      alt={headerBrandObj.name}
+                      width={220}
+                      height={68}
+                      priority
+                      referrerPolicy="no-referrer"
+                      onError={() =>
+                        setFailedHeaderLogos((prev) => ({
+                          ...prev,
+                          [headerBrandLogoKey]: true,
+                        }))
+                      }
+                      className={`relative z-10 h-9 w-auto max-w-[175px] object-contain object-left sm:h-11 sm:max-w-[220px] ${
+                        headerBrandObj.invertLogo
+                          ? 'brightness-0 invert drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)]'
+                          : 'drop-shadow-[0_4px_14px_rgba(0,0,0,0.65)]'
+                      }`}
+                    />
+                    {(activeNav === 'movies' || activeNav === 'series') && (
+                      <span className="relative z-10 border-l border-white/20 pl-3.5 font-display text-lg font-semibold tracking-tight text-white/80 sm:text-xl">
+                        {activeNav === 'movies' ? 'Movies' : 'TV Series'}
+                      </span>
+                    )}
+                  </h2>
+                ) : (
+                  <h2 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                    {gridHeading}
+                  </h2>
+                )}
 
                 {activeNav !== 'watchlist' && (
-                  <div className="ml-auto flex flex-wrap items-center justify-end gap-2.5">
+                  <div className="flex w-full flex-wrap items-center justify-start gap-2 sm:ml-auto sm:w-auto sm:justify-end sm:gap-2.5">
+                    {activeNav === 'popular' && (
+                      <FilterSelectPill
+                        ariaLabel="Format"
+                        value={activeMediaType}
+                        displayLabel={
+                          activeMediaType === 'MOVIE'
+                            ? 'Movies'
+                            : activeMediaType === 'SERIES'
+                              ? 'TV Series'
+                              : 'Movies & Series'
+                        }
+                        isActive={activeMediaType !== 'ALL'}
+                        onChange={(value) => handleMediaTypeFilterChange(value as MediaFilter)}
+                        options={[
+                          { value: 'ALL', label: 'Movies & Series' },
+                          { value: 'MOVIE', label: 'Movies' },
+                          { value: 'SERIES', label: 'TV Series' },
+                        ]}
+                      />
+                    )}
+
                     <label htmlFor="catalog-genre-select" className="sr-only">
                       Genres
                     </label>
