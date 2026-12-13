@@ -1121,16 +1121,16 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
                 />
               )}
 
-              {topTenSeriesRow.length > 0 && (
+              {topTenMovies.length > 0 && (
                 <MovieRow
-                  title="Top 10 TV Series"
-                  movies={topTenSeriesRow}
+                  title="Top 10 Movies"
+                  movies={topTenMovies}
                   ranked
                   watchlistSet={watchlistSet}
                   onSelectMovie={(m) => setSelectedMovie(m)}
                   onPlayMovie={(m) => setPlayingTarget({ movie: m })}
                   onToggleWatchlist={handleToggleWatchlist}
-                  onExploreAll={() => handleNavigate('series')}
+                  onExploreAll={() => handleNavigate('movies')}
                 />
               )}
 
@@ -1167,16 +1167,16 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
                 />
               )}
 
-              {topTenMovies.length > 0 && (
+              {topTenSeriesRow.length > 0 && (
                 <MovieRow
-                  title="Top 10 Movies"
-                  movies={topTenMovies}
+                  title="Top 10 TV Series"
+                  movies={topTenSeriesRow}
                   ranked
                   watchlistSet={watchlistSet}
                   onSelectMovie={(m) => setSelectedMovie(m)}
                   onPlayMovie={(m) => setPlayingTarget({ movie: m })}
                   onToggleWatchlist={handleToggleWatchlist}
-                  onExploreAll={() => handleNavigate('movies')}
+                  onExploreAll={() => handleNavigate('series')}
                 />
               )}
 
@@ -1519,6 +1519,7 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
         <MovieDetailModal
           initialMovie={selectedMovie}
           isInWatchlist={watchlistSet.has(selectedMovie.id)}
+          watchlistSet={watchlistSet}
           canGoBack={detailHistory.length > 0}
           onBack={handleDetailBack}
           onClose={() => {

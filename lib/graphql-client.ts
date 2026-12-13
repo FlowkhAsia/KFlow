@@ -1,4 +1,4 @@
-import type { GraphQLTrace, Movie, StreamingPagePayload, TvSeason } from './types';
+import type { GraphQLTrace, Movie, MovieCollection, StreamingPagePayload, TvSeason } from './types';
 
 export const CLIENT_STREAMING_PAGE_QUERY = /* GraphQL */ `
   query GetStreamingPage(
@@ -100,6 +100,7 @@ export const CLIENT_STREAMING_PAGE_QUERY = /* GraphQL */ `
         language
         quality
         budget
+        collectionId
         collectionName
         productionCompanies {
           id
@@ -231,6 +232,7 @@ export const CLIENT_STREAMING_PAGE_QUERY = /* GraphQL */ `
         language
         quality
         budget
+        collectionId
         collectionName
         productionCompanies {
           id
@@ -339,6 +341,7 @@ export const CLIENT_STREAMING_PAGE_QUERY = /* GraphQL */ `
           language
           quality
           budget
+          collectionId
           collectionName
           productionCompanies {
             id
@@ -697,6 +700,7 @@ export const CLIENT_MOVIE_DETAIL_QUERY = /* GraphQL */ `
       language
       quality
       budget
+      collectionId
       collectionName
       productionCompanies {
         id
@@ -807,6 +811,44 @@ export const CLIENT_TV_SEASON_QUERY = /* GraphQL */ `
   }
 `;
 
+export const CLIENT_MOVIE_COLLECTION_QUERY = /* GraphQL */ `
+  query GetMovieCollection($id: Int!) {
+    movieCollection(id: $id) {
+      id
+      name
+      overview
+      posterUrl
+      backdropUrl
+      parts {
+        id
+        tmdbId
+        mediaType
+        seasonsCount
+        title
+        releaseDate
+        releaseYear
+        runtimeMinutes
+        voteAverage
+        director
+        posterUrl
+        posterTheme {
+          bgFrom
+          bgTo
+          accent
+          ink
+          motif
+        }
+        genres {
+          id
+          name
+          slug
+        }
+        primaryProviders
+      }
+    }
+  }
+`;
+
 export type CatalogSlicePayload = Pick<
   StreamingPagePayload,
   | 'movies'
@@ -839,6 +881,7 @@ const inflightCatalogSliceRequests = new Map<
 >();
 const movieDetailCache = new Map<string, Movie>();
 const tvSeasonCache = new Map<string, TvSeason>();
+const movieCollectionCache = new Map<number, MovieCollection>();
 const inflightMovieDetailRequests = new Map<
   string,
   Promise<{ movie: Movie | null; trace?: GraphQLTrace }>
@@ -846,6 +889,10 @@ const inflightMovieDetailRequests = new Map<
 const inflightTvSeasonRequests = new Map<
   string,
   Promise<{ season: TvSeason | null; trace?: GraphQLTrace }>
+>();
+const inflightMovieCollectionRequests = new Map<
+  number,
+  Promise<{ collection: MovieCollection | null; trace?: GraphQLTrace }>
 >();
 
 function buildCatalogSliceKey(params: CatalogSliceParams): string {
@@ -1040,6 +1087,56 @@ export function prefetchTvSeason(seriesId: string, seasonNumber: number): void {
     return;
   }
   void fetchTvSeasonCached(seriesId, seasonNumber, 'GetTvSeason').catch(() => {
+    // Ignore background prefetch errors
+  });
+}
+
+export function getCachedMovieCollection(collectionId: number): MovieCollection | null {
+  return movieCollectionCache.get(collectionId) ?? null;
+}
+
+export async function fetchMovieCollectionCached(
+  collectionId: number,
+  operationName = 'GetMovieCollection'
+): Promise<{ collection: MovieCollection | null; trace?: GraphQLTrace }> {
+  const cached = movieCollectionCache.get(collectionId);
+  if (cached) {
+    return { collection: cached };
+  }
+
+  const inflight = inflightMovieCollectionRequests.get(collectionId);
+  if (inflight) {
+    return inflight;
+  }
+
+  const promise = (async () => {
+    try {
+      const { data, trace } = await runGraphQLRequest<{
+        movieCollection: MovieCollection | null;
+      }>(CLIENT_MOVIE_COLLECTION_QUERY, { id: collectionId }, operationName);
+      if (data.movieCollection) {
+        movieCollectionCache.set(collectionId, data.movieCollection);
+      }
+      return { collection: data.movieCollection, trace };
+    } finally {
+      inflightMovieCollectionRequests.delete(collectionId);
+    }
+  })();
+
+  inflightMovieCollectionRequests.set(collectionId, promise);
+  return promise;
+}
+
+export function prefetchMovieCollection(collectionId: number): void {
+  if (
+    !Number.isFinite(collectionId) ||
+    collectionId <= 0 ||
+    movieCollectionCache.has(collectionId) ||
+    inflightMovieCollectionRequests.has(collectionId)
+  ) {
+    return;
+  }
+  void fetchMovieCollectionCached(collectionId, 'GetMovieCollection').catch(() => {
     // Ignore background prefetch errors
   });
 }

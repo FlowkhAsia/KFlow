@@ -54,7 +54,7 @@ function AppleCardActionMenu({
           ? { bottom: `${coords.bottom}px` }
           : { top: `${coords.top ?? 0}px` }),
       }}
-      className="fixed z-[70] w-44 overflow-hidden rounded-xl bg-black/50 p-1 text-left text-xs font-medium text-white backdrop-blur-2xl ring-1 ring-inset ring-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_18px_38px_rgba(0,0,0,0.75)]"
+      className="fixed z-[90] w-44 overflow-hidden rounded-xl bg-black/50 p-1 text-left text-xs font-medium text-white backdrop-blur-2xl ring-1 ring-inset ring-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_18px_38px_rgba(0,0,0,0.75)]"
     >
       <button
         type="button"

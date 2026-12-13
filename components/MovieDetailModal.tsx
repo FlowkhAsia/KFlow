@@ -16,25 +16,37 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  fetchMovieCollectionCached,
   fetchMovieDetailCached,
   fetchTvSeasonCached,
+  getCachedMovieCollection,
   getCachedMovieDetail,
   getCachedTvSeason,
+  prefetchMovieCollection,
   prefetchMovieDetail,
   prefetchTvSeason,
   setCachedMovieDetail,
   setCachedTvSeason,
 } from '@/lib/graphql-client';
-import type { Episode, GraphQLTrace, Movie, MovieSummary, TvSeason } from '@/lib/types';
+import type {
+  Episode,
+  GraphQLTrace,
+  Movie,
+  MovieCollection,
+  MovieSummary,
+  TvSeason,
+} from '@/lib/types';
+import MovieCard from './MovieCard';
 import MovieTitleLogo from './MovieTitleLogo';
 import PosterArtwork from './PosterArtwork';
 
 interface MovieDetailModalProps {
   initialMovie: Movie;
   isInWatchlist: boolean;
+  watchlistSet?: Set<string>;
   canGoBack?: boolean;
   onBack?: () => void;
   onClose: () => void;
@@ -68,6 +80,7 @@ function similarToSeedMovie(sim: MovieSummary): Movie {
     language: 'en',
     quality: '4K HDR10',
     budget: null,
+    collectionId: null,
     collectionName: null,
     productionCompanies: [],
     posterUrl: sim.posterUrl,
@@ -264,9 +277,278 @@ function DetailScrollRow({
   );
 }
 
+function CollectionModalDialog({
+  title,
+  overview,
+  parts,
+  isLoading,
+  collectionSort,
+  onChangeSort,
+  currentMovie,
+  watchlistSet,
+  isCurrentInWatchlist,
+  onSelectMovie,
+  onPlayMovie,
+  onToggleWatchlist,
+  onClose,
+}: {
+  title: string;
+  overview?: string;
+  parts: MovieSummary[];
+  isLoading: boolean;
+  collectionSort: 'RELEASE_DATE' | 'RATING';
+  onChangeSort: (sort: 'RELEASE_DATE' | 'RATING') => void;
+  currentMovie: Movie;
+  watchlistSet?: Set<string>;
+  isCurrentInWatchlist: boolean;
+  onSelectMovie: (partMovie: Movie) => void;
+  onPlayMovie: (partMovie: Movie) => void;
+  onToggleWatchlist: (movieId: string) => void;
+  onClose: () => void;
+}) {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const [scrollState, setScrollState] = useState({
+    canLeft: false,
+    canRight: false,
+    page: 0,
+    totalPages: 1,
+  });
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+
+    const updateMetrics = () => {
+      const { scrollLeft, scrollWidth, clientWidth } = el;
+      const maxScroll = Math.max(0, scrollWidth - clientWidth);
+      const totalPages =
+        maxScroll <= 8
+          ? 1
+          : Math.max(1, Math.ceil((scrollWidth - 4) / Math.max(clientWidth - 4, 1)));
+      const page =
+        maxScroll <= 4
+          ? 0
+          : Math.min(totalPages - 1, Math.round((scrollLeft / maxScroll) * (totalPages - 1)));
+
+      setScrollState({
+        canLeft: scrollLeft > 8,
+        canRight: scrollLeft < maxScroll - 8,
+        page,
+        totalPages,
+      });
+    };
+
+    updateMetrics();
+    el.addEventListener('scroll', updateMetrics, { passive: true });
+    const ro = new ResizeObserver(updateMetrics);
+    ro.observe(el);
+
+    return () => {
+      el.removeEventListener('scroll', updateMetrics);
+      ro.disconnect();
+    };
+  }, [parts.length, collectionSort, isLoading]);
+
+  const scrollRow = (direction: 'left' | 'right') => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const gap = Number.parseFloat(window.getComputedStyle(el).columnGap) || 14;
+    const distance = Math.max(200, el.clientWidth - 4 + gap);
+    el.scrollBy({
+      left: direction === 'left' ? -distance : distance,
+      behavior: 'smooth',
+    });
+  };
+
+  return (
+    <motion.div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.18 }}
+      onClick={onClose}
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 p-3 backdrop-blur-xl sm:p-6"
+    >
+      <motion.div
+        initial={{ opacity: 0, scale: 0.96, y: 12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.97, y: 8 }}
+        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+        onClick={(e) => e.stopPropagation()}
+        className="group/row relative w-full max-w-[920px] overflow-hidden rounded-3xl bg-[#161618]/92 p-5 text-white ring-1 ring-inset ring-white/12 shadow-[0_32px_90px_rgba(0,0,0,0.85)] backdrop-blur-2xl sm:p-7"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <h3 className="font-display text-xl font-bold tracking-tight text-white sm:text-2xl">
+              {title}
+            </h3>
+
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs sm:text-[13px]">
+                <span className="font-medium text-white/55">
+                  {isLoading
+                    ? 'Loading…'
+                    : `${parts.length} ${parts.length === 1 ? 'Movie' : 'Movies'}`}
+                </span>
+                <span className="ml-1 text-white/50">Sort by:</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChangeSort('RELEASE_DATE');
+                    scrollerRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
+                  }}
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                    collectionSort === 'RELEASE_DATE'
+                      ? 'bg-white/16 text-white ring-1 ring-inset ring-white/15'
+                      : 'text-white/55 hover:text-white'
+                  }`}
+                >
+                  Release Date
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChangeSort('RATING');
+                    scrollerRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
+                  }}
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                    collectionSort === 'RATING'
+                      ? 'bg-white/16 text-white ring-1 ring-inset ring-white/15'
+                      : 'text-white/55 hover:text-white'
+                  }`}
+                >
+                  Rating
+                </button>
+              </div>
+
+              {scrollState.totalPages > 1 && (
+                <div
+                  aria-hidden="true"
+                  className="hidden items-center gap-1 opacity-0 transition-opacity duration-200 group-hover/row:opacity-100 md:flex"
+                >
+                  {Array.from({ length: scrollState.totalPages }).map((_, idx) => (
+                    <span
+                      key={idx}
+                      className={`h-[2px] w-4 transition-colors ${
+                        idx === scrollState.page ? 'bg-[#E5E5E5]' : 'bg-white/25'
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close collection"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/12 text-white/80 transition-colors hover:bg-white/22 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {overview && (
+          <p className="mt-3 max-w-3xl text-xs leading-relaxed text-white/65 line-clamp-2 sm:text-[13px]">
+            {overview}
+          </p>
+        )}
+
+        <div className="relative -mx-5 mt-3 sm:-mx-7">
+          {isLoading && parts.length === 0 ? (
+            <div className="mx-[18px] flex gap-2.5 overflow-hidden px-[2px] py-2 sm:mx-[26px] sm:gap-3 md:gap-3.5">
+              {[0, 1, 2, 3, 4].map((idx) => (
+                <div
+                  key={idx}
+                  className="aspect-[2/3] w-[42%] shrink-0 animate-pulse rounded-xl bg-white/[0.08] sm:w-[calc((100%-40px)/4)] md:w-[calc((100%-60px)/5)]"
+                />
+              ))}
+            </div>
+          ) : parts.length > 0 ? (
+            <>
+              {scrollState.canLeft && (
+                <button
+                  type="button"
+                  onClick={() => scrollRow('left')}
+                  aria-label={`Scroll ${title} left`}
+                  className="group/btn absolute inset-y-0 left-0 z-30 hidden w-9 items-center justify-center bg-gradient-to-r from-[#161618]/95 via-[#161618]/55 to-transparent text-white/80 opacity-0 transition-all duration-150 hover:text-white group-hover/row:opacity-100 focus-visible:opacity-100 md:flex md:w-10"
+                >
+                  <ChevronLeft
+                    className="h-8 w-8 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] transition-transform duration-150 group-hover/btn:scale-125 group-active/btn:scale-95"
+                    strokeWidth={2.2}
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
+
+              <div
+                ref={scrollerRef}
+                className="scrollbar-hide mx-[18px] flex snap-x snap-mandatory gap-2.5 overflow-x-auto scroll-smooth scroll-px-[2px] px-[2px] py-2 sm:mx-[26px] sm:gap-3 md:gap-3.5"
+              >
+                {parts.map((part) => {
+                  const partMovie =
+                    part.id === currentMovie.id ? currentMovie : similarToSeedMovie(part);
+                  const partInWatchlist = watchlistSet
+                    ? watchlistSet.has(part.id)
+                    : part.id === currentMovie.id
+                      ? isCurrentInWatchlist
+                      : false;
+
+                  return (
+                    <div
+                      key={part.id}
+                      onMouseEnter={() => prefetchMovieDetail(part.id)}
+                      onFocus={() => prefetchMovieDetail(part.id)}
+                      onTouchStart={() => prefetchMovieDetail(part.id)}
+                      className="w-[42%] shrink-0 snap-start sm:w-[calc((100%-40px)/4)] md:w-[calc((100%-60px)/5)]"
+                    >
+                      <MovieCard
+                        movie={partMovie}
+                        variant="poster"
+                        isInWatchlist={partInWatchlist}
+                        onSelect={onSelectMovie}
+                        onQuickPlay={onPlayMovie}
+                        onToggleWatchlist={onToggleWatchlist}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+
+              {scrollState.canRight && (
+                <button
+                  type="button"
+                  onClick={() => scrollRow('right')}
+                  aria-label={`Scroll ${title} right`}
+                  className="group/btn absolute inset-y-0 right-0 z-30 hidden w-9 items-center justify-center bg-gradient-to-l from-[#161618]/95 via-[#161618]/55 to-transparent text-white/80 opacity-0 transition-all duration-150 hover:text-white group-hover/row:opacity-100 focus-visible:opacity-100 md:flex md:w-10"
+                >
+                  <ChevronRight
+                    className="h-8 w-8 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] transition-transform duration-150 group-hover/btn:scale-125 group-active/btn:scale-95"
+                    strokeWidth={2.2}
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
+            </>
+          ) : (
+            <p className="py-6 text-center text-sm text-white/55">
+              Collection titles unavailable.
+            </p>
+          )}
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}
+
 export default function MovieDetailModal({
   initialMovie,
   isInWatchlist,
+  watchlistSet,
   canGoBack = false,
   onBack,
   onClose,
@@ -331,6 +613,7 @@ export default function MovieDetailModal({
           key={initialMovie.id}
           initialMovie={initialMovie}
           isInWatchlist={isInWatchlist}
+          watchlistSet={watchlistSet}
           onClose={onClose}
           onWatch={onWatch}
           onToggleWatchlist={onToggleWatchlist}
@@ -345,6 +628,7 @@ export default function MovieDetailModal({
 function MovieDetailBody({
   initialMovie,
   isInWatchlist,
+  watchlistSet,
   onClose,
   onWatch,
   onToggleWatchlist,
@@ -387,6 +671,12 @@ function MovieDetailBody({
     top: number;
     right: number;
   } | null>(null);
+  const [isCollectionOpen, setIsCollectionOpen] = useState(false);
+  const [collectionData, setCollectionData] = useState<MovieCollection | null>(() =>
+    resolvedInitial.collectionId ? getCachedMovieCollection(resolvedInitial.collectionId) : null
+  );
+  const [isLoadingCollection, setIsLoadingCollection] = useState(false);
+  const [collectionSort, setCollectionSort] = useState<'RELEASE_DATE' | 'RATING'>('RELEASE_DATE');
   const isOverviewExpanded = expandedOverviewMovieId === movie.id;
 
   useEffect(() => {
@@ -456,9 +746,17 @@ function MovieDetailBody({
   }, [initialMovie.id, onTrace]);
 
   useEffect(() => {
+    if (movie.collectionId) {
+      prefetchMovieCollection(movie.collectionId);
+    }
+  }, [movie.collectionId]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (episodeMenu) {
+        if (isCollectionOpen) {
+          setIsCollectionOpen(false);
+        } else if (episodeMenu) {
           setEpisodeMenu(null);
         } else if (isSeasonMenuOpen) {
           setIsSeasonMenuOpen(false);
@@ -469,7 +767,7 @@ function MovieDetailBody({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, isSeasonMenuOpen, episodeMenu]);
+  }, [onClose, isCollectionOpen, isSeasonMenuOpen, episodeMenu]);
 
   useEffect(() => {
     if (!isSeasonMenuOpen) return;
@@ -501,6 +799,52 @@ function MovieDetailBody({
       window.removeEventListener('scroll', handleScroll, true);
     };
   }, [episodeMenu]);
+
+  const handleOpenCollection = async () => {
+    if (!movie.collectionId) {
+      document
+        .getElementById('detail-related-section')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+
+    setCollectionSort('RELEASE_DATE');
+    setIsCollectionOpen(true);
+
+    const cached = getCachedMovieCollection(movie.collectionId);
+    if (cached) {
+      setCollectionData(cached);
+      return;
+    }
+
+    setIsLoadingCollection(true);
+    try {
+      const { collection, trace } = await fetchMovieCollectionCached(
+        movie.collectionId,
+        'GetMovieCollection'
+      );
+      if (collection) {
+        setCollectionData(collection);
+        if (trace) onTrace(trace);
+      }
+    } catch {
+      // Leave empty graceful fallback if offline
+    } finally {
+      setIsLoadingCollection(false);
+    }
+  };
+
+  const sortedCollectionParts = useMemo(() => {
+    const parts = collectionData?.parts ?? [];
+    if (collectionSort === 'RATING') {
+      return [...parts].sort((a, b) => b.voteAverage - a.voteAverage);
+    }
+    return [...parts].sort((a, b) => {
+      const aDate = a.releaseDate || '9999-12-31';
+      const bDate = b.releaseDate || '9999-12-31';
+      return aDate.localeCompare(bDate);
+    });
+  }, [collectionData, collectionSort]);
 
   const handleSelectSeason = async (seasonNumber: number) => {
     setIsSeasonMenuOpen(false);
@@ -776,18 +1120,18 @@ function MovieDetailBody({
             </div>
 
             {/* Right Metadata Summary Card & Production Logos (Apple TV+ Style) */}
-            <div className="flex w-full flex-col lg:mb-1 lg:max-w-[420px] lg:justify-self-end">
-              <div className="overflow-hidden rounded-2xl bg-[#18181B]/65 backdrop-blur-2xl ring-1 ring-white/15 divide-y divide-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.45)]">
-                <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
-                  <span className="text-[#8E8E93]">Runtime</span>
-                  <span className="text-right font-mono-tabular font-semibold text-white">
+            <div className="mx-auto flex w-full max-w-[355px] flex-col sm:mx-0 lg:mb-1 lg:max-w-[355px] lg:justify-self-end">
+              <div className="w-full overflow-hidden rounded-2xl bg-black/25 backdrop-blur-2xl ring-1 ring-inset ring-white/[0.14] divide-y divide-white/[0.08] shadow-[0_20px_50px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)]">
+                <div className="flex items-center justify-between gap-4 px-4 py-[10px] text-[13px]">
+                  <span className="shrink-0 text-white/55">Runtime</span>
+                  <span className="truncate text-right font-mono-tabular font-medium text-white/95">
                     {isSeries ? (
                       durationDisplay
                     ) : (
                       <>
                         <span>{formatRuntimeFull(movie.runtimeMinutes)}</span>
                         {endsAtLabel && (
-                          <span className="font-normal text-[#8E8E93]">
+                          <span className="font-normal text-white/50">
                             {' '}
                             &bull; Ends {endsAtLabel}
                           </span>
@@ -797,33 +1141,33 @@ function MovieDetailBody({
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
-                  <span className="text-[#8E8E93]">Language</span>
-                  <span className="text-right font-semibold text-white">
+                <div className="flex items-center justify-between gap-4 px-4 py-[10px] text-[13px]">
+                  <span className="shrink-0 text-white/55">Language</span>
+                  <span className="truncate text-right font-medium text-white/95">
                     {formatLanguageName(movie.language ?? 'en')}
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
-                  <span className="text-[#8E8E93]">Release Date</span>
-                  <span className="text-right font-mono-tabular font-semibold text-white">
+                <div className="flex items-center justify-between gap-4 px-4 py-[10px] text-[13px]">
+                  <span className="shrink-0 text-white/55">Release Date</span>
+                  <span className="truncate text-right font-mono-tabular font-medium text-white/95">
                     {formatReleaseDateShort(movie.releaseDate ?? '')}
                   </span>
                 </div>
 
                 {movie.budget && movie.budget > 0 ? (
-                  <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
-                    <span className="text-[#8E8E93]">Budget</span>
-                    <span className="text-right font-mono-tabular font-semibold text-white">
+                  <div className="flex items-center justify-between gap-4 px-4 py-[10px] text-[13px]">
+                    <span className="shrink-0 text-white/55">Budget</span>
+                    <span className="truncate text-right font-mono-tabular font-medium text-white/95">
                       {formatCurrencyUsd(movie.budget)}
                     </span>
                   </div>
                 ) : (
-                  <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
-                    <span className="text-[#8E8E93]">
+                  <div className="flex items-center justify-between gap-4 px-4 py-[10px] text-[13px]">
+                    <span className="shrink-0 text-white/55">
                       {isSeries ? 'Creator' : 'Director'}
                     </span>
-                    <span className="truncate text-right font-semibold text-white">
+                    <span className="truncate text-right font-medium text-white/95">
                       {movie.director || '—'}
                     </span>
                   </div>
@@ -832,24 +1176,29 @@ function MovieDetailBody({
                 {movie.collectionName && (
                   <button
                     type="button"
-                    onClick={() => {
-                      document
-                        .getElementById('detail-related-section')
-                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    onMouseEnter={() => {
+                      if (movie.collectionId) prefetchMovieCollection(movie.collectionId);
                     }}
-                    className="flex w-full items-center justify-between gap-4 px-4 py-2.5 text-left text-[13px] transition-colors hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/40"
+                    onFocus={() => {
+                      if (movie.collectionId) prefetchMovieCollection(movie.collectionId);
+                    }}
+                    onTouchStart={() => {
+                      if (movie.collectionId) prefetchMovieCollection(movie.collectionId);
+                    }}
+                    onClick={() => void handleOpenCollection()}
+                    className="flex w-full items-center justify-between gap-4 px-4 py-[10px] text-left text-[13px] transition-colors hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/40"
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
                       <LayoutGrid
-                        className="h-4 w-4 shrink-0 text-[#8E8E93]"
+                        className="h-4 w-4 shrink-0 text-white/55"
                         aria-hidden="true"
                       />
-                      <span className="truncate font-semibold text-white">
+                      <span className="truncate font-medium text-white/95">
                         {movie.collectionName}
                       </span>
                     </span>
                     <ChevronRight
-                      className="h-4 w-4 shrink-0 text-[#8E8E93]"
+                      className="h-4 w-4 shrink-0 text-white/45"
                       aria-hidden="true"
                     />
                   </button>
@@ -857,7 +1206,7 @@ function MovieDetailBody({
               </div>
 
               {movie.productionCompanies && movie.productionCompanies.length > 0 && (
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-x-8 gap-y-2.5 px-3">
+                <div className="mt-5 flex w-full flex-wrap items-center justify-evenly gap-x-8 gap-y-3 px-2">
                   {movie.productionCompanies.slice(0, 2).map((company) => {
                     const failKey = `${movie.id}-${company.id}`;
                     const showLogo = Boolean(
@@ -868,8 +1217,8 @@ function MovieDetailBody({
                         key={company.id}
                         src={company.logoUrl!}
                         alt={company.name}
-                        width={140}
-                        height={40}
+                        width={150}
+                        height={44}
                         referrerPolicy="no-referrer"
                         onError={() =>
                           setFailedCompanyLogos((prev) => ({
@@ -877,7 +1226,7 @@ function MovieDetailBody({
                             [failKey]: true,
                           }))
                         }
-                        className="h-6 w-auto max-w-[125px] object-contain brightness-0 invert opacity-75 sm:h-7"
+                        className="h-7 w-auto max-w-[140px] object-contain brightness-0 invert opacity-70 sm:h-8"
                       />
                     ) : (
                       <span
@@ -1373,6 +1722,38 @@ function MovieDetailBody({
           </section>
         ) : null}
       </div>
+
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {isCollectionOpen && (
+              <CollectionModalDialog
+                title={collectionData?.name || movie.collectionName || 'Collection'}
+                overview={collectionData?.overview}
+                parts={sortedCollectionParts}
+                isLoading={isLoadingCollection}
+                collectionSort={collectionSort}
+                onChangeSort={setCollectionSort}
+                currentMovie={movie}
+                watchlistSet={watchlistSet}
+                isCurrentInWatchlist={isInWatchlist}
+                onSelectMovie={(partMovie) => {
+                  setIsCollectionOpen(false);
+                  if (partMovie.id !== movie.id) {
+                    onSelectMovieById(partMovie.id, partMovie);
+                  }
+                }}
+                onPlayMovie={(partMovie) => {
+                  setIsCollectionOpen(false);
+                  onWatch(partMovie);
+                }}
+                onToggleWatchlist={onToggleWatchlist}
+                onClose={() => setIsCollectionOpen(false)}
+              />
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
     </motion.div>
   );
 }

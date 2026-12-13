@@ -122,6 +122,7 @@ export interface Movie {
   language: string;
   quality: string;
   budget?: number | null;
+  collectionId?: number | null;
   collectionName?: string | null;
   productionCompanies?: ProductionCompany[];
   posterUrl: string | null;
@@ -142,6 +143,7 @@ export interface MovieSummary {
   mediaType: MediaType;
   seasonsCount?: number | null;
   title: string;
+  releaseDate?: string;
   releaseYear: number;
   runtimeMinutes: number;
   voteAverage: number;
@@ -150,6 +152,15 @@ export interface MovieSummary {
   posterTheme: PosterTheme;
   genres: Genre[];
   primaryProviders: string[];
+}
+
+export interface MovieCollection {
+  id: number;
+  name: string;
+  overview: string;
+  posterUrl: string | null;
+  backdropUrl: string | null;
+  parts: MovieSummary[];
 }
 
 export interface Studio {

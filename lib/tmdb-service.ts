@@ -5,6 +5,7 @@ import type {
   Genre,
   MediaType,
   Movie,
+  MovieCollection,
   MovieSummary,
   Network,
   NetworkShowcaseRow,
@@ -475,6 +476,7 @@ function mapTmdbMedia(
       seasonsCount: sim.number_of_seasons ?? null,
       title:
         (simMediaType === 'SERIES' ? sim.name || sim.title : sim.title || sim.name) || 'Untitled',
+      releaseDate: simDate,
       releaseYear: Number.parseInt(simDate.slice(0, 4), 10) || 2025,
       runtimeMinutes: sim.runtime ?? sim.episode_run_time?.[0] ?? 50,
       voteAverage: Number((sim.vote_average ?? 7.5).toFixed(1)),
@@ -595,6 +597,7 @@ function mapTmdbMedia(
     language: (raw.original_language || 'en').toUpperCase(),
     quality: '4K HDR10',
     budget: mediaType === 'MOVIE' && raw.budget && raw.budget > 0 ? raw.budget : null,
+    collectionId: raw.belongs_to_collection?.id ?? null,
     collectionName: raw.belongs_to_collection?.name ?? null,
     productionCompanies,
     posterUrl: raw.poster_path ? `${TMDB_IMAGE_BASE}/w500${raw.poster_path}` : null,
@@ -721,6 +724,7 @@ function hydrateCuratedMovie(entry: CatalogEntry, region: RegionCode): Movie {
         mediaType: m.mediaType ?? 'MOVIE',
         seasonsCount: m.seasonsCount ?? null,
         title: m.title,
+        releaseDate: m.releaseDate,
         releaseYear: m.releaseYear,
         runtimeMinutes: m.runtimeMinutes,
         voteAverage: m.voteAverage,
@@ -1963,6 +1967,62 @@ export async function resolveMovieById(id: string, regionInput?: string | null):
   );
   if (!curated) return null;
   return hydrateCuratedMovie(curated, region);
+}
+
+interface TmdbCollectionRaw {
+  id: number;
+  name?: string;
+  overview?: string;
+  poster_path?: string | null;
+  backdrop_path?: string | null;
+  parts?: TmdbMediaRaw[];
+}
+
+export async function resolveMovieCollection(collectionId: number): Promise<MovieCollection | null> {
+  if (!Number.isFinite(collectionId) || collectionId <= 0) return null;
+  const safeId = Math.floor(collectionId);
+
+  const raw = await tmdbFetch<TmdbCollectionRaw>(`/collection/${safeId}`, {
+    language: 'en-US',
+  });
+  if (!raw || !raw.id) return null;
+
+  const parts: MovieSummary[] = (raw.parts ?? [])
+    .filter((part) => Boolean(part && part.id && (part.title || part.name)))
+    .map((part, idx) => {
+      const dateStr = part.release_date || '9999-12-31';
+      const parsedYear = Number.parseInt(dateStr.slice(0, 4), 10);
+      return {
+        id: `tmdb-${part.id}`,
+        tmdbId: part.id,
+        mediaType: 'MOVIE' as const,
+        seasonsCount: null,
+        title: part.title || part.name || 'Untitled',
+        releaseDate: part.release_date || '',
+        releaseYear: Number.isFinite(parsedYear) ? parsedYear : 2026,
+        runtimeMinutes: 120,
+        voteAverage: Number((part.vote_average ?? 0).toFixed(1)),
+        director: 'TMDB Collection',
+        posterUrl: part.poster_path ? `${TMDB_IMAGE_BASE}/w500${part.poster_path}` : null,
+        posterTheme: FALLBACK_THEMES[idx % FALLBACK_THEMES.length],
+        genres: [],
+        primaryProviders: [],
+      };
+    })
+    .sort((a, b) => {
+      const aDate = a.releaseDate || '9999-12-31';
+      const bDate = b.releaseDate || '9999-12-31';
+      return aDate.localeCompare(bDate);
+    });
+
+  return {
+    id: raw.id,
+    name: raw.name || 'Collection',
+    overview: raw.overview || '',
+    posterUrl: raw.poster_path ? `${TMDB_IMAGE_BASE}/w500${raw.poster_path}` : null,
+    backdropUrl: raw.backdrop_path ? `${TMDB_IMAGE_BASE}/w1280${raw.backdrop_path}` : null,
+    parts,
+  };
 }
 
 const GENRE_SEARCH_KEYWORDS: {

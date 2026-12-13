@@ -3,6 +3,7 @@ import { CURATED_GENRES } from './cinema-catalog';
 import {
   normalizeRegion,
   resolveMovieById,
+  resolveMovieCollection,
   resolveSearchCatalog,
   resolveStreamingPage,
   resolveTvSeason,
@@ -68,6 +69,7 @@ export const STREAMING_SCHEMA_SDL = /* GraphQL */ `
     mediaType: String!
     seasonsCount: Int
     title: String!
+    releaseDate: String
     releaseYear: Int!
     runtimeMinutes: Int!
     voteAverage: Float!
@@ -76,6 +78,15 @@ export const STREAMING_SCHEMA_SDL = /* GraphQL */ `
     posterTheme: PosterTheme!
     genres: [Genre!]!
     primaryProviders: [String!]!
+  }
+
+  type MovieCollection {
+    id: Int!
+    name: String!
+    overview: String!
+    posterUrl: String
+    backdropUrl: String
+    parts: [MovieSummary!]!
   }
 
   type SeasonSummary {
@@ -131,6 +142,7 @@ export const STREAMING_SCHEMA_SDL = /* GraphQL */ `
     language: String!
     quality: String!
     budget: Int
+    collectionId: Int
     collectionName: String
     productionCompanies: [ProductionCompany!]
     posterUrl: String
@@ -201,6 +213,8 @@ export const STREAMING_SCHEMA_SDL = /* GraphQL */ `
 
     movie(id: ID!, region: String = "ALL"): Movie
 
+    movieCollection(id: Int!): MovieCollection
+
     tvSeason(seriesId: ID!, seasonNumber: Int!): TvSeason
 
     search(query: String!, mediaType: String = "ALL", region: String = "ALL"): [Movie!]!
@@ -229,6 +243,9 @@ const rootValue = {
   },
   movie: async (args: { id: string; region?: string }) => {
     return resolveMovieById(args.id, args.region);
+  },
+  movieCollection: async (args: { id: number }) => {
+    return resolveMovieCollection(args.id);
   },
   tvSeason: async (args: { seriesId: string; seasonNumber: number }) => {
     return resolveTvSeason(args.seriesId, args.seasonNumber);
@@ -369,6 +386,7 @@ export const SSR_STREAMING_PAGE_QUERY = /* GraphQL */ `
         language
         quality
         budget
+        collectionId
         collectionName
         productionCompanies {
           id
@@ -500,6 +518,7 @@ export const SSR_STREAMING_PAGE_QUERY = /* GraphQL */ `
         language
         quality
         budget
+        collectionId
         collectionName
         productionCompanies {
           id
@@ -608,6 +627,7 @@ export const SSR_STREAMING_PAGE_QUERY = /* GraphQL */ `
           language
           quality
           budget
+          collectionId
           collectionName
           productionCompanies {
             id
