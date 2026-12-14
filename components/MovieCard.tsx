@@ -298,7 +298,7 @@ export default function MovieCard({
     const topTenPosterUrl = movie.cleanPosterUrl || movie.posterUrl;
     return (
       <article className="group relative flex flex-col">
-        <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#181818] after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-xl after:ring-1 after:ring-inset after:ring-white/12 after:transition-colors after:duration-150 group-hover:z-20 group-hover:after:ring-white/35">
+        <div className="@container relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#181818] after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-xl after:ring-1 after:ring-inset after:ring-white/12 after:transition-colors after:duration-150 group-hover:z-20 group-hover:after:ring-white/35">
           <button
             type="button"
             onClick={() => onSelect(movie)}
@@ -314,11 +314,11 @@ export default function MovieCard({
             />
           </button>
 
-          {/* Subtle Top Gradient Scrim + Apple TV+ Top-Left Rank Numeral + Hover K Label */}
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/55 via-black/20 to-transparent" />
+          {/* Soft Top-Left Corner Vignette + Apple TV+ Frosted-Glass Rank Numeral + Hover K Label */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-[radial-gradient(ellipse_at_top_left,rgba(0,0,0,0.34)_0%,rgba(0,0,0,0.1)_45%,transparent_72%)]" />
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute left-3 top-2.5 z-10 font-display text-[28px] sm:text-[32px] font-bold leading-none tracking-tight text-white/90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.75)] select-none"
+            className="pointer-events-none absolute left-[7.5%] top-[5.5%] z-10 font-display text-[29cqw] font-bold leading-[0.84] tracking-[-0.045em] bg-gradient-to-b from-white via-white/92 to-white/68 bg-clip-text text-transparent drop-shadow-[0_2px_14px_rgba(0,0,0,0.45)] select-none"
           >
             {rank}
           </span>

@@ -19,6 +19,7 @@ import type {
   GraphQLTrace,
   Movie,
   Network,
+  ProductionCompany,
   SortOption,
   StreamingPagePayload,
   Studio,
@@ -226,6 +227,7 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
   const [activeGenre, setActiveGenre] = useState<string>('all');
   const [activeProvider, setActiveProvider] = useState<string>('all');
   const [activeStudio, setActiveStudio] = useState<string>('all');
+  const [selectedCompanyBrand, setSelectedCompanyBrand] = useState<Studio | null>(null);
   const [activeNetwork, setActiveNetwork] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SortOption>('POPULARITY');
   const [activeNav, setActiveNav] = useState<NavSection>('discover');
@@ -601,6 +603,7 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
 
   const handleStudioChange = (nextStudio: string) => {
     const enteringGrid = activeNav === 'watchlist' || activeNav === 'discover';
+    setSelectedCompanyBrand((prev) => (prev?.slug === nextStudio ? prev : null));
     setActiveStudio(nextStudio);
     setActiveNetwork('all');
     setActiveMediaType('ALL');
@@ -625,6 +628,7 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
     const enteringGrid = activeNav === 'watchlist' || activeNav === 'discover';
     setActiveNetwork(nextNetwork);
     setActiveStudio('all');
+    setSelectedCompanyBrand(null);
     setActiveMediaType('ALL');
     setActiveGenre('all');
     setActiveProvider('all');
@@ -677,6 +681,7 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
   const handleNavigate = (section: NavSection) => {
     setActiveNav(section);
 
+    setSelectedCompanyBrand(null);
     if (section === 'discover') {
       catalogRequestEpochRef.current += 1;
       isLoadingMoreRef.current = false;
@@ -913,12 +918,101 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
   const studiosList: Studio[] = useMemo(() => catalog.studios ?? [], [catalog.studios]);
   const networksList: Network[] = useMemo(() => catalog.networks ?? [], [catalog.networks]);
   const selectedStudioObj = useMemo(
-    () => studiosList.find((s) => s.slug === activeStudio) ?? null,
-    [studiosList, activeStudio]
+    () =>
+      studiosList.find((s) => s.slug === activeStudio) ??
+      (selectedCompanyBrand && selectedCompanyBrand.slug === activeStudio
+        ? selectedCompanyBrand
+        : null),
+    [studiosList, activeStudio, selectedCompanyBrand]
   );
   const selectedNetworkObj = useMemo(
     () => networksList.find((n) => n.slug === activeNetwork) ?? null,
     [networksList, activeNetwork]
+  );
+
+  const resolveCompanyTarget = useCallback(
+    (company: ProductionCompany): { studioSlug: string; customBrand: Studio | null } => {
+      const aliasMap: Record<number, string> = {
+        9993: 'dc-studios',
+        429: 'dc-studios',
+        128064: 'dc-studios',
+        6125: 'walt-disney',
+        2: 'walt-disney',
+        5: 'sony-pictures',
+        34: 'sony-pictures',
+        27: 'dreamworks',
+        521: 'dreamworks',
+      };
+      const normalizedName = company.name.trim().toLowerCase();
+      const matched =
+        studiosList.find(
+          (s) =>
+            s.slug === aliasMap[company.id] ||
+            s.id === company.id ||
+            s.name.toLowerCase() === normalizedName
+        ) ?? null;
+
+      if (matched) {
+        return { studioSlug: matched.slug, customBrand: null };
+      }
+
+      const customSlug = `company-${company.id}`;
+      return {
+        studioSlug: customSlug,
+        customBrand: {
+          id: company.id,
+          slug: customSlug,
+          name: company.name,
+          logoUrl: company.logoUrl,
+          accentColor: '#FFFFFF',
+          invertLogo: true,
+        },
+      };
+    },
+    [studiosList]
+  );
+
+  const handlePrefetchProductionCompany = useCallback(
+    (company: ProductionCompany) => {
+      const target = resolveCompanyTarget(company);
+      prefetchCatalogSlice({
+        mediaType: 'ALL',
+        genre: 'all',
+        provider: 'all',
+        studio: target.studioSlug,
+        network: 'all',
+        sortBy: 'POPULARITY',
+        page: 1,
+      });
+    },
+    [resolveCompanyTarget]
+  );
+
+  const handleSelectProductionCompany = useCallback(
+    (company: ProductionCompany) => {
+      const target = resolveCompanyTarget(company);
+      const enteringGrid = activeNav === 'watchlist' || activeNav === 'discover';
+      setSelectedMovie(null);
+      setDetailHistory([]);
+      setSelectedCompanyBrand(target.customBrand);
+      setActiveStudio(target.studioSlug);
+      setActiveNetwork('all');
+      setActiveMediaType('ALL');
+      setActiveGenre('all');
+      setActiveProvider('all');
+      setSortBy('POPULARITY');
+      if (enteringGrid) setActiveNav('popular');
+      void fetchCatalogViaGraphQL({
+        mediaType: 'ALL',
+        genre: 'all',
+        provider: 'all',
+        studio: target.studioSlug,
+        network: 'all',
+        sortBy: 'POPULARITY',
+      });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    },
+    [activeNav, fetchCatalogViaGraphQL, resolveCompanyTarget]
   );
 
   const unifiedServiceOptions = useMemo(() => {
@@ -1334,17 +1428,25 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
                       ]}
                     />
 
-                    {studiosList.length > 0 && (
+                    {(studiosList.length > 0 || selectedCompanyBrand) && (
                       <FilterSelectPill
                         ariaLabel="Studio"
                         value={activeStudio}
-                        displayLabel={
-                          studiosList.find((s) => s.slug === activeStudio)?.name ?? 'All Studios'
-                        }
+                        displayLabel={selectedStudioObj?.name ?? 'All Studios'}
                         isActive={activeStudio !== 'all'}
                         onChange={handleStudioChange}
                         options={[
                           { value: 'all', label: 'All Studios' },
+                          ...(selectedCompanyBrand &&
+                          selectedCompanyBrand.slug === activeStudio &&
+                          !studiosList.some((s) => s.slug === selectedCompanyBrand.slug)
+                            ? [
+                                {
+                                  value: selectedCompanyBrand.slug,
+                                  label: selectedCompanyBrand.name,
+                                },
+                              ]
+                            : []),
                           ...studiosList.map((s) => ({ value: s.slug, label: s.name })),
                         ]}
                       />
@@ -1556,6 +1658,8 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
           }}
           onToggleWatchlist={handleToggleWatchlist}
           onSelectMovieById={handleSelectMovieById}
+          onSelectProductionCompany={handleSelectProductionCompany}
+          onPrefetchProductionCompany={handlePrefetchProductionCompany}
           onTrace={handleRecordTrace}
         />
       )}

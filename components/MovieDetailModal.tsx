@@ -37,6 +37,7 @@ import type {
   Movie,
   MovieCollection,
   MovieSummary,
+  ProductionCompany,
   TvSeason,
 } from '@/lib/types';
 import MovieCard from './MovieCard';
@@ -54,6 +55,8 @@ interface MovieDetailModalProps {
   onWatch: (movie: Movie, episode?: Episode) => void;
   onToggleWatchlist: (movieId: string) => void;
   onSelectMovieById: (movieId: string, seedMovie?: Movie) => void;
+  onSelectProductionCompany?: (company: ProductionCompany) => void;
+  onPrefetchProductionCompany?: (company: ProductionCompany) => void;
   onTrace: (trace: GraphQLTrace) => void;
 }
 
@@ -557,6 +560,8 @@ export default function MovieDetailModal({
   onWatch,
   onToggleWatchlist,
   onSelectMovieById,
+  onSelectProductionCompany,
+  onPrefetchProductionCompany,
   onTrace,
 }: MovieDetailModalProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -621,6 +626,8 @@ export default function MovieDetailModal({
           onWatch={onWatch}
           onToggleWatchlist={onToggleWatchlist}
           onSelectMovieById={onSelectMovieById}
+          onSelectProductionCompany={onSelectProductionCompany}
+          onPrefetchProductionCompany={onPrefetchProductionCompany}
           onTrace={onTrace}
         />
       </AnimatePresence>
@@ -637,6 +644,8 @@ function MovieDetailBody({
   onWatch,
   onToggleWatchlist,
   onSelectMovieById,
+  onSelectProductionCompany,
+  onPrefetchProductionCompany,
   onTrace,
 }: Omit<MovieDetailModalProps, 'canGoBack' | 'onBack'>) {
   const seasonMenuRef = useRef<HTMLDivElement | null>(null);
@@ -1125,17 +1134,17 @@ function MovieDetailBody({
 
             {/* Right Metadata Summary Card & Production Logos (Apple TV+ Style) */}
             <div className="mx-auto flex w-full max-w-[355px] flex-col sm:mx-0 lg:mb-1 lg:max-w-[355px] lg:justify-self-end">
-              <div className="w-full overflow-hidden rounded-2xl bg-black/25 backdrop-blur-2xl ring-1 ring-inset ring-white/[0.14] divide-y divide-white/[0.08] shadow-[0_20px_50px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)]">
-                <div className="flex items-center justify-between gap-4 px-4 py-[10px] text-[13px]">
-                  <span className="shrink-0 text-white/55">Runtime</span>
-                  <span className="truncate text-right font-mono-tabular font-medium text-white/95">
+              <div className="w-full overflow-hidden rounded-2xl bg-gradient-to-b from-white/[0.08] via-white/[0.04] to-white/[0.02] backdrop-blur-md backdrop-saturate-150 ring-1 ring-inset ring-white/[0.22] divide-y divide-white/[0.12] shadow-[0_16px_40px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.22)]">
+                <div className="flex items-center justify-between gap-4 px-4 py-[10px] text-[13px] drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)]">
+                  <span className="shrink-0 text-white/70">Runtime</span>
+                  <span className="truncate text-right font-mono-tabular font-medium text-white">
                     {isSeries ? (
                       durationDisplay
                     ) : (
                       <>
                         <span>{formatRuntimeFull(movie.runtimeMinutes)}</span>
                         {endsAtLabel && (
-                          <span className="font-normal text-white/50">
+                          <span className="font-normal text-white/65">
                             {' '}
                             &bull; Ends {endsAtLabel}
                           </span>
@@ -1145,33 +1154,33 @@ function MovieDetailBody({
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between gap-4 px-4 py-[10px] text-[13px]">
-                  <span className="shrink-0 text-white/55">Language</span>
-                  <span className="truncate text-right font-medium text-white/95">
+                <div className="flex items-center justify-between gap-4 px-4 py-[10px] text-[13px] drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)]">
+                  <span className="shrink-0 text-white/70">Language</span>
+                  <span className="truncate text-right font-medium text-white">
                     {formatLanguageName(movie.language ?? 'en')}
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between gap-4 px-4 py-[10px] text-[13px]">
-                  <span className="shrink-0 text-white/55">Release Date</span>
-                  <span className="truncate text-right font-mono-tabular font-medium text-white/95">
+                <div className="flex items-center justify-between gap-4 px-4 py-[10px] text-[13px] drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)]">
+                  <span className="shrink-0 text-white/70">Release Date</span>
+                  <span className="truncate text-right font-mono-tabular font-medium text-white">
                     {formatReleaseDateShort(movie.releaseDate ?? '')}
                   </span>
                 </div>
 
                 {movie.budget && movie.budget > 0 ? (
-                  <div className="flex items-center justify-between gap-4 px-4 py-[10px] text-[13px]">
-                    <span className="shrink-0 text-white/55">Budget</span>
-                    <span className="truncate text-right font-mono-tabular font-medium text-white/95">
+                  <div className="flex items-center justify-between gap-4 px-4 py-[10px] text-[13px] drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)]">
+                    <span className="shrink-0 text-white/70">Budget</span>
+                    <span className="truncate text-right font-mono-tabular font-medium text-white">
                       {formatCurrencyUsd(movie.budget)}
                     </span>
                   </div>
                 ) : (
-                  <div className="flex items-center justify-between gap-4 px-4 py-[10px] text-[13px]">
-                    <span className="shrink-0 text-white/55">
+                  <div className="flex items-center justify-between gap-4 px-4 py-[10px] text-[13px] drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)]">
+                    <span className="shrink-0 text-white/70">
                       {isSeries ? 'Creator' : 'Director'}
                     </span>
-                    <span className="truncate text-right font-medium text-white/95">
+                    <span className="truncate text-right font-medium text-white">
                       {movie.director || '—'}
                     </span>
                   </div>
@@ -1190,19 +1199,19 @@ function MovieDetailBody({
                       if (movie.collectionId) prefetchMovieCollection(movie.collectionId);
                     }}
                     onClick={() => void handleOpenCollection()}
-                    className="flex w-full items-center justify-between gap-4 px-4 py-[10px] text-left text-[13px] transition-colors hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/40"
+                    className="flex w-full cursor-pointer items-center justify-between gap-4 px-4 py-[10px] text-left text-[13px] drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)] transition-colors hover:bg-white/[0.1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/40"
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
                       <LayoutGrid
-                        className="h-4 w-4 shrink-0 text-white/55"
+                        className="h-4 w-4 shrink-0 text-white/70"
                         aria-hidden="true"
                       />
-                      <span className="truncate font-medium text-white/95">
+                      <span className="truncate font-medium text-white">
                         {movie.collectionName}
                       </span>
                     </span>
                     <ChevronRight
-                      className="h-4 w-4 shrink-0 text-white/45"
+                      className="h-4 w-4 shrink-0 text-white/60"
                       aria-hidden="true"
                     />
                   </button>
@@ -1216,29 +1225,39 @@ function MovieDetailBody({
                     const showLogo = Boolean(
                       company.logoUrl && !failedCompanyLogos[failKey]
                     );
-                    return showLogo ? (
-                      <Image
+                    return (
+                      <button
                         key={company.id}
-                        src={company.logoUrl!}
-                        alt={company.name}
-                        width={150}
-                        height={44}
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setFailedCompanyLogos((prev) => ({
-                            ...prev,
-                            [failKey]: true,
-                          }))
-                        }
-                        className="h-7 w-auto max-w-[140px] object-contain brightness-0 invert opacity-70 sm:h-8"
-                      />
-                    ) : (
-                      <span
-                        key={company.id}
-                        className="font-display text-xs font-bold tracking-[0.18em] uppercase text-white/70"
+                        type="button"
+                        onMouseEnter={() => onPrefetchProductionCompany?.(company)}
+                        onFocus={() => onPrefetchProductionCompany?.(company)}
+                        onTouchStart={() => onPrefetchProductionCompany?.(company)}
+                        onClick={() => onSelectProductionCompany?.(company)}
+                        aria-label={`Browse ${company.name} titles`}
+                        title={`Browse ${company.name}`}
+                        className="group/company inline-flex cursor-pointer items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
                       >
-                        {company.name}
-                      </span>
+                        {showLogo ? (
+                          <Image
+                            src={company.logoUrl!}
+                            alt={company.name}
+                            width={150}
+                            height={44}
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setFailedCompanyLogos((prev) => ({
+                                ...prev,
+                                [failKey]: true,
+                              }))
+                            }
+                            className="h-7 w-auto max-w-[140px] object-contain brightness-0 invert opacity-70 group-hover/company:opacity-95 sm:h-8"
+                          />
+                        ) : (
+                          <span className="font-display text-xs font-bold tracking-[0.18em] uppercase text-white/70 group-hover/company:text-white/95">
+                            {company.name}
+                          </span>
+                        )}
+                      </button>
                     );
                   })}
                 </div>

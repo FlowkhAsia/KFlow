@@ -1285,9 +1285,18 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
   const matchedStudio =
     studioFilter && studioFilter !== 'all'
       ? STUDIO_REGISTRY.find(
-          (s) => s.slug === studioFilter || String(s.id) === studioFilter
+          (s) =>
+            s.slug === studioFilter ||
+            String(s.id) === studioFilter ||
+            s.discoverCompanies.split('|').includes(studioFilter)
         ) ?? null
       : null;
+  const dynamicCompanyMatch =
+    !matchedStudio && studioFilter && studioFilter !== 'all'
+      ? studioFilter.match(/^(?:company-)?(\d+)$/)
+      : null;
+  const effectiveStudioCompanies =
+    matchedStudio?.discoverCompanies ?? (dynamicCompanyMatch ? dynamicCompanyMatch[1] : null);
   const networkFilter = args.network?.trim().toLowerCase() || '';
   const matchedNetwork =
     networkFilter && networkFilter !== 'all'
@@ -1304,7 +1313,7 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
 
   const isUnfilteredHome =
     !searchQuery &&
-    !matchedStudio &&
+    !effectiveStudioCompanies &&
     !matchedNetwork &&
     mediaTypeFilter === 'ALL' &&
     (!genreFilter || genreFilter === 'all') &&
@@ -1559,8 +1568,8 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
         if (genreMapping) {
           movieParams.with_genres = genreMapping.movie;
         }
-        if (matchedStudio) {
-          movieParams.with_companies = matchedStudio.discoverCompanies;
+        if (effectiveStudioCompanies) {
+          movieParams.with_companies = effectiveStudioCompanies;
         }
         if (tmdbProviderId) {
           movieParams.with_watch_providers = tmdbProviderId;
@@ -1600,8 +1609,8 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
         if (genreMapping) {
           tvParams.with_genres = genreMapping.tv;
         }
-        if (matchedStudio) {
-          tvParams.with_companies = matchedStudio.discoverCompanies;
+        if (effectiveStudioCompanies) {
+          tvParams.with_companies = effectiveStudioCompanies;
         }
         if (matchedNetwork) {
           tvParams.with_networks = matchedNetwork.discoverNetworks;
@@ -1624,7 +1633,7 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
       } else {
         // effectiveMedia === 'ALL'
         const isPurePopularTrending =
-          !matchedStudio &&
+          !effectiveStudioCompanies &&
           !matchedNetwork &&
           !genreMapping &&
           !tmdbProviderId &&
@@ -1682,9 +1691,9 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
             movieParams.with_genres = genreMapping.movie;
             tvParams.with_genres = genreMapping.tv;
           }
-          if (matchedStudio) {
-            movieParams.with_companies = matchedStudio.discoverCompanies;
-            tvParams.with_companies = matchedStudio.discoverCompanies;
+          if (effectiveStudioCompanies) {
+            movieParams.with_companies = effectiveStudioCompanies;
+            tvParams.with_companies = effectiveStudioCompanies;
           }
           if (matchedNetwork) {
             movieParams.with_watch_providers = matchedNetwork.discoverMovieProviders;
@@ -1845,6 +1854,24 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
           );
         }
       )
+    );
+  }
+
+  if (effectiveStudioCompanies) {
+    const companyIds = new Set(
+      effectiveStudioCompanies
+        .split('|')
+        .map((id) => Number.parseInt(id, 10))
+        .filter((id) => Number.isFinite(id))
+    );
+    const studioNameLower = matchedStudio?.name.toLowerCase() ?? '';
+    filtered = filtered.filter(
+      (m) =>
+        m.productionCompanies?.some(
+          (c) =>
+            companyIds.has(c.id) ||
+            (studioNameLower && c.name.toLowerCase().includes(studioNameLower))
+        ) ?? false
     );
   }
 
