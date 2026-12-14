@@ -8,6 +8,7 @@ import {
   Minimize2,
   Pause,
   Play,
+  Proportions,
   RotateCcw,
   RotateCw,
   Settings,
@@ -81,6 +82,7 @@ export default function CinemaPlayerModal({
   const [showSubtitles, setShowSubtitles] = useState(defaultSubtitles);
   const [quality, setQuality] = useState<'Auto' | '1080p' | '720p'>(defaultQuality);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [scaleMode, setScaleMode] = useState<'full' | 'cinema'>('full');
 
   const chapters = [
     { label: '01. Overture', time: 0 },
@@ -131,9 +133,28 @@ export default function CinemaPlayerModal({
   }, []);
 
   useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const onFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+    };
+  }, []);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        if (document.fullscreenElement) {
+          void document.exitFullscreen();
+        } else {
+          onClose();
+        }
       } else if (e.key === ' ' && playerMode === 'stream') {
         e.preventDefault();
         setIsPlaying((p) => !p);
@@ -148,20 +169,21 @@ export default function CinemaPlayerModal({
   }, [onClose, playerMode, toggleFullscreen]);
 
   const progressPct = Math.min(100, (currentSeconds / totalSeconds) * 100);
+  const stageFrameClass =
+    scaleMode === 'full'
+      ? 'h-full w-full'
+      : 'aspect-video h-[min(100cqh,calc(100cqw*9/16))] w-[min(100cqw,calc(100cqh*16/9))]';
 
   return (
     <div
+      ref={containerRef}
       role="dialog"
       aria-modal="true"
       aria-label={`Streaming player for ${movie.title}`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/92 p-4 backdrop-blur-sm md:p-8"
+      className="fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col overflow-hidden bg-black text-white"
     >
-      <div
-        ref={containerRef}
-        className="relative flex w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#09090B]"
-      >
-        {/* Top Player Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-5 sm:py-3.5">
+      {/* Top Player Header */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-white/10 bg-[#09090B]/95 px-3 py-2.5 backdrop-blur-xl sm:px-5 sm:py-3">
           <div className="min-w-0 flex-1">
             <h2 className="font-display text-base font-semibold text-white truncate">
               {episode
@@ -238,7 +260,7 @@ export default function CinemaPlayerModal({
                 rel="noopener noreferrer"
                 aria-label="Open stream link in new tab"
                 title="Open stream link in new tab"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/12 text-white ring-1 ring-inset ring-white/20 backdrop-blur-xl transition-all hover:bg-white/24 active:scale-95"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/12 text-white ring-1 ring-inset ring-white/20 backdrop-blur-xl transition-all hover:bg-white/24 active:scale-95 sm:h-9 sm:w-9"
               >
                 <ExternalLink className="h-4 w-4" aria-hidden="true" />
               </a>
@@ -246,106 +268,137 @@ export default function CinemaPlayerModal({
 
             <button
               type="button"
+              onClick={() => setScaleMode((m) => (m === 'full' ? 'cinema' : 'full'))}
+              aria-label={scaleMode === 'full' ? 'Switch to 16:9 cinema aspect' : 'Scale to fill screen'}
+              title={scaleMode === 'full' ? '16:9 Cinema Fit' : 'Fill Screen'}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white/12 px-2.5 text-xs font-medium text-white ring-1 ring-inset ring-white/20 backdrop-blur-xl transition-all hover:bg-white/24 active:scale-95 sm:h-9 sm:px-3"
+            >
+              <Proportions className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">
+                {scaleMode === 'full' ? 'Fill' : '16:9'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void toggleFullscreen()}
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+              title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/12 text-white ring-1 ring-inset ring-white/20 backdrop-blur-xl transition-all hover:bg-white/24 active:scale-95 sm:h-9 sm:w-9"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={onClose}
               aria-label="Close player"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/12 text-white ring-1 ring-inset ring-white/20 backdrop-blur-xl transition-all hover:bg-white/24 active:scale-95"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/12 text-white ring-1 ring-inset ring-white/20 backdrop-blur-xl transition-all hover:bg-white/24 active:scale-95 sm:h-9 sm:w-9"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        {/* Viewport Stage (16:9 Cinema Aspect) */}
-        <div className="relative aspect-video w-full overflow-hidden bg-black">
-          {playerMode === 'custom' && customStreamUrl ? (
-            isDirectVideoStream(customStreamUrl) ? (
-              <video
-                key={customStreamUrl}
-                src={customStreamUrl}
-                controls
-                autoPlay
-                playsInline
-                className="h-full w-full bg-black object-contain"
-              />
-            ) : (
-              <iframe
-                key={customStreamUrl}
-                src={customStreamUrl}
-                title={`${movie.title} stream`}
-                allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-                allowFullScreen
-                referrerPolicy="no-referrer"
-                className="h-full w-full border-0 bg-black"
-              />
-            )
-          ) : playerMode === 'trailer' && youtubeVideo ? (
-            <iframe
-              src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(
-                youtubeVideo.key
-              )}?autoplay=1&rel=0`}
-              title={`${movie.title} trailer`}
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
-              className="h-full w-full border-0"
-            />
-          ) : (
-            <>
-              {/* Atmospheric Cinema Frame Projection */}
-              {stageBackdropUrl ? (
-                <Image
-                  src={stageBackdropUrl}
-                  alt={episode ? `${movie.title} — ${episode.name}` : movie.title}
-                  fill
-                  sizes="100vw"
-                  referrerPolicy="no-referrer"
-                  className={`object-cover transition-transform duration-[4000ms] ease-linear ${
-                    isPlaying ? 'scale-105' : 'scale-100'
+        {/* Full-Screen Responsive Viewport Stage */}
+        <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden bg-black [container-type:size]">
+          <div className={`relative overflow-hidden bg-black transition-[width,height] duration-200 ${stageFrameClass}`}>
+            {playerMode === 'custom' && customStreamUrl ? (
+              isDirectVideoStream(customStreamUrl) ? (
+                <video
+                  key={customStreamUrl}
+                  src={customStreamUrl}
+                  controls
+                  autoPlay
+                  playsInline
+                  className={`h-full w-full bg-black ${
+                    scaleMode === 'full' ? 'object-contain sm:object-cover' : 'object-contain'
                   }`}
                 />
               ) : (
-                <div
-                  className="h-full w-full"
-                  style={{
-                    background: `radial-gradient(circle at 60% 40%, ${movie.posterTheme.accent}40 0%, ${movie.posterTheme.bgTo} 50%, #050505 100%)`,
-                  }}
+                <iframe
+                  key={customStreamUrl}
+                  src={customStreamUrl}
+                  title={`${movie.title} stream`}
+                  allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                  allowFullScreen
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full border-0 bg-black"
                 />
-              )}
-
-              {/* Letterbox & Vignette */}
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/50" />
-
-              {/* Center Play/Pause Overlay Trigger */}
-              <button
-                type="button"
-                onClick={() => setIsPlaying((p) => !p)}
-                aria-label={isPlaying ? 'Pause stream' : 'Resume stream'}
-                className="absolute inset-0 flex items-center justify-center focus-visible:outline-none"
-              >
-                {!isPlaying && (
-                  <span className="flex h-16 w-16 items-center justify-center rounded-full border border-white/25 bg-black/70 text-white backdrop-blur-sm">
-                    <Play className="h-7 w-7 fill-current ml-0.5" aria-hidden="true" />
-                  </span>
+              )
+            ) : playerMode === 'trailer' && youtubeVideo ? (
+              <iframe
+                src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(
+                  youtubeVideo.key
+                )}?autoplay=1&rel=0`}
+                title={`${movie.title} trailer`}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                className="h-full w-full border-0"
+              />
+            ) : (
+              <>
+                {/* Atmospheric Cinema Frame Projection */}
+                {stageBackdropUrl ? (
+                  <Image
+                    src={stageBackdropUrl}
+                    alt={episode ? `${movie.title} — ${episode.name}` : movie.title}
+                    fill
+                    sizes="100vw"
+                    referrerPolicy="no-referrer"
+                    className={`object-cover transition-transform duration-[4000ms] ease-linear ${
+                      isPlaying ? 'scale-105' : 'scale-100'
+                    }`}
+                  />
+                ) : (
+                  <div
+                    className="h-full w-full"
+                    style={{
+                      background: `radial-gradient(circle at 60% 40%, ${movie.posterTheme.accent}40 0%, ${movie.posterTheme.bgTo} 50%, #050505 100%)`,
+                    }}
+                  />
                 )}
-              </button>
 
-              {/* Subtitles Track */}
-              {showSubtitles && (
-                <div className="pointer-events-none absolute inset-x-0 bottom-8 flex justify-center px-6">
-                  <p className="max-w-2xl rounded-md bg-black/75 px-4 py-1.5 text-center text-sm font-medium text-zinc-100 backdrop-blur-sm md:text-base">
-                    {activeSubtitle}
-                  </p>
-                </div>
-              )}
-            </>
-          )}
+                {/* Letterbox & Vignette */}
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/50" />
+
+                {/* Center Play/Pause Overlay Trigger */}
+                <button
+                  type="button"
+                  onClick={() => setIsPlaying((p) => !p)}
+                  aria-label={isPlaying ? 'Pause stream' : 'Resume stream'}
+                  className="absolute inset-0 flex items-center justify-center focus-visible:outline-none"
+                >
+                  {!isPlaying && (
+                    <span className="flex h-16 w-16 items-center justify-center rounded-full border border-white/25 bg-black/70 text-white backdrop-blur-sm">
+                      <Play className="h-7 w-7 fill-current ml-0.5" aria-hidden="true" />
+                    </span>
+                  )}
+                </button>
+
+                {/* Subtitles Track */}
+                {showSubtitles && (
+                  <div className="pointer-events-none absolute inset-x-0 bottom-6 flex justify-center px-4 sm:bottom-8 sm:px-6">
+                    <p className="max-w-2xl rounded-md bg-black/75 px-3.5 py-1.5 text-center text-xs font-medium text-zinc-100 backdrop-blur-sm sm:px-4 sm:text-sm md:text-base">
+                      {activeSubtitle}
+                    </p>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </div>
 
         {/* Transport & Chapter Bar (Stream Mode) */}
         {playerMode === 'stream' && (
-          <div className="flex flex-col gap-3 border-t border-white/10 bg-[#0C0C0F] px-5 py-4">
+          <div className="flex shrink-0 flex-col gap-2.5 border-t border-white/10 bg-[#0C0C0F]/95 px-3 py-3 sm:gap-3 sm:px-5 sm:py-3.5">
             {/* Scrubber */}
             <div className="flex items-center gap-3">
-              <span className="w-16 text-xs text-zinc-400 font-mono-tabular">
+              <span className="w-12 text-xs text-zinc-400 font-mono-tabular sm:w-16">
                 {formatTimecode(currentSeconds)}
               </span>
               <input
@@ -360,13 +413,13 @@ export default function CinemaPlayerModal({
                   background: `linear-gradient(to right, #E50914 ${progressPct}%, #333333 ${progressPct}%)`,
                 }}
               />
-              <span className="w-16 text-right text-xs text-zinc-400 font-mono-tabular">
+              <span className="w-12 text-right text-xs text-zinc-400 font-mono-tabular sm:w-16">
                 {formatTimecode(totalSeconds)}
               </span>
             </div>
 
             {/* Controls Row */}
-            <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -427,7 +480,7 @@ export default function CinemaPlayerModal({
                 ))}
               </div>
 
-              {/* Quality, Subtitles, Fullscreen */}
+              {/* Quality & Subtitles */}
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -453,24 +506,10 @@ export default function CinemaPlayerModal({
                   <option value="1080p" className="bg-[#141414] text-white">1080p</option>
                   <option value="720p" className="bg-[#141414] text-white">720p</option>
                 </select>
-
-                <button
-                  type="button"
-                  onClick={() => void toggleFullscreen()}
-                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-zinc-200 ring-1 ring-inset ring-white/15 backdrop-blur-md transition-all hover:bg-white/20 hover:text-white active:scale-95"
-                >
-                  {isFullscreen ? (
-                    <Minimize2 className="h-4 w-4" aria-hidden="true" />
-                  ) : (
-                    <Maximize2 className="h-4 w-4" aria-hidden="true" />
-                  )}
-                </button>
               </div>
             </div>
           </div>
         )}
-      </div>
     </div>
   );
 }
