@@ -47,6 +47,7 @@ interface MovieDetailModalProps {
   initialMovie: Movie;
   isInWatchlist: boolean;
   watchlistSet?: Set<string>;
+  hasCustomStream?: boolean;
   canGoBack?: boolean;
   onBack?: () => void;
   onClose: () => void;
@@ -549,6 +550,7 @@ export default function MovieDetailModal({
   initialMovie,
   isInWatchlist,
   watchlistSet,
+  hasCustomStream = false,
   canGoBack = false,
   onBack,
   onClose,
@@ -614,6 +616,7 @@ export default function MovieDetailModal({
           initialMovie={initialMovie}
           isInWatchlist={isInWatchlist}
           watchlistSet={watchlistSet}
+          hasCustomStream={hasCustomStream}
           onClose={onClose}
           onWatch={onWatch}
           onToggleWatchlist={onToggleWatchlist}
@@ -629,6 +632,7 @@ function MovieDetailBody({
   initialMovie,
   isInWatchlist,
   watchlistSet,
+  hasCustomStream = false,
   onClose,
   onWatch,
   onToggleWatchlist,
@@ -1020,7 +1024,7 @@ function MovieDetailBody({
                   className="inline-flex h-12 items-center gap-2.5 rounded-full bg-white px-7 text-[15px] font-semibold tracking-[-0.01em] text-[#0A0A0C] shadow-[0_12px_32px_rgba(0,0,0,0.45)] transition-all duration-150 hover:bg-white/92 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap sm:px-8"
                 >
                   <Play className="h-4 w-4 fill-current" aria-hidden="true" />
-                  <span>{hasTrailer ? 'Play / Trailer' : 'Play'}</span>
+                  <span>{hasCustomStream ? 'Play' : hasTrailer ? 'Play / Trailer' : 'Play'}</span>
                 </button>
 
                 <button

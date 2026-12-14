@@ -13,6 +13,7 @@ import {
   prefetchCatalogSlice,
   runGraphQLRequest,
 } from '@/lib/graphql-client';
+import { validateStreamingUrl } from '@/lib/streaming-url';
 import type {
   Episode,
   GraphQLTrace,
@@ -115,7 +116,14 @@ function getPreferencesSnapshot(): UserPreferences {
       cachedParsedPrefs = DEFAULT_PREFERENCES;
       return DEFAULT_PREFERENCES;
     }
-    const parsed = JSON.parse(raw) as Partial<UserPreferences>;
+    const parsed = JSON.parse(raw) as Partial<UserPreferences> & {
+      customMovieStreamingUrl?: string;
+      customTvStreamingUrl?: string;
+    };
+    const fallbackUrl =
+      (typeof parsed.customMovieStreamingUrl === 'string' && parsed.customMovieStreamingUrl) ||
+      (typeof parsed.customTvStreamingUrl === 'string' && parsed.customTvStreamingUrl) ||
+      '';
     cachedParsedPrefs = {
       autoplayHero:
         typeof parsed.autoplayHero === 'boolean'
@@ -131,6 +139,14 @@ function getPreferencesSnapshot(): UserPreferences {
         parsed.defaultQuality === 'Auto'
           ? parsed.defaultQuality
           : DEFAULT_PREFERENCES.defaultQuality,
+      streamingMode:
+        typeof parsed.streamingMode === 'boolean'
+          ? parsed.streamingMode
+          : DEFAULT_PREFERENCES.streamingMode,
+      customStreamingUrl:
+        typeof parsed.customStreamingUrl === 'string'
+          ? parsed.customStreamingUrl
+          : fallbackUrl || DEFAULT_PREFERENCES.customStreamingUrl,
     };
     return cachedParsedPrefs;
   } catch {
@@ -1520,6 +1536,13 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
           initialMovie={selectedMovie}
           isInWatchlist={watchlistSet.has(selectedMovie.id)}
           watchlistSet={watchlistSet}
+          hasCustomStream={
+            preferences.streamingMode &&
+            Boolean(
+              preferences.customStreamingUrl.trim() &&
+                validateStreamingUrl(preferences.customStreamingUrl).valid
+            )
+          }
           canGoBack={detailHistory.length > 0}
           onBack={handleDetailBack}
           onClose={() => {
@@ -1543,6 +1566,12 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
           episode={playingTarget.episode}
           defaultSubtitles={preferences.defaultSubtitles}
           defaultQuality={preferences.defaultQuality}
+          streamingMode={preferences.streamingMode}
+          customStreamingUrl={preferences.customStreamingUrl}
+          onOpenSettings={() => {
+            setPlayingTarget(null);
+            setIsSettingsOpen(true);
+          }}
           onClose={() => setPlayingTarget(null)}
         />
       )}

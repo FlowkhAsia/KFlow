@@ -3,17 +3,20 @@
 import Image from 'next/image';
 import {
   Captions,
+  ExternalLink,
   Maximize2,
   Minimize2,
   Pause,
   Play,
   RotateCcw,
   RotateCw,
+  Settings,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { buildCustomStreamUrl, isDirectVideoStream } from '@/lib/streaming-url';
 import type { Episode, Movie } from '@/lib/types';
 
 interface CinemaPlayerModalProps {
@@ -21,6 +24,9 @@ interface CinemaPlayerModalProps {
   episode?: Episode | null;
   defaultSubtitles?: boolean;
   defaultQuality?: 'Auto' | '1080p' | '720p';
+  streamingMode?: boolean;
+  customStreamingUrl?: string;
+  onOpenSettings?: () => void;
   onClose: () => void;
 }
 
@@ -39,15 +45,35 @@ export default function CinemaPlayerModal({
   episode = null,
   defaultSubtitles = true,
   defaultQuality = 'Auto',
+  streamingMode = false,
+  customStreamingUrl = '',
+  onOpenSettings,
   onClose,
 }: CinemaPlayerModalProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const runtimeMinutes = episode?.runtimeMinutes ?? movie.runtimeMinutes;
   const totalSeconds = Math.max(runtimeMinutes * 60, 120);
 
+  const customStreamUrl = useMemo(() => {
+    if (!streamingMode || !customStreamingUrl) return null;
+    return buildCustomStreamUrl(customStreamingUrl, {
+      tmdbId: movie.tmdbId,
+      mediaType: movie.mediaType,
+      seasonNumber: episode?.seasonNumber ?? 1,
+      episodeNumber: episode?.episodeNumber ?? 1,
+    });
+  }, [
+    streamingMode,
+    customStreamingUrl,
+    movie.tmdbId,
+    movie.mediaType,
+    episode?.seasonNumber,
+    episode?.episodeNumber,
+  ]);
+
   const youtubeVideo = (movie.videos ?? []).find((v) => v.site === 'YouTube' && v.key);
-  const [playerMode, setPlayerMode] = useState<'stream' | 'trailer'>(
-    episode ? 'stream' : youtubeVideo ? 'trailer' : 'stream'
+  const [playerMode, setPlayerMode] = useState<'custom' | 'stream' | 'trailer'>(
+    customStreamUrl ? 'custom' : episode ? 'stream' : youtubeVideo ? 'trailer' : 'stream'
   );
   const [isPlaying, setIsPlaying] = useState(true);
   const [currentSeconds, setCurrentSeconds] = useState(14);
@@ -135,8 +161,8 @@ export default function CinemaPlayerModal({
         className="relative flex w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#09090B]"
       >
         {/* Top Player Header */}
-        <div className="flex items-center justify-between gap-4 border-b border-white/10 px-5 py-3.5">
-          <div className="min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-5 sm:py-3.5">
+          <div className="min-w-0 flex-1">
             <h2 className="font-display text-base font-semibold text-white truncate">
               {episode
                 ? `${movie.title} · S${episode.seasonNumber} E${episode.episodeNumber}: ${episode.name}`
@@ -144,24 +170,53 @@ export default function CinemaPlayerModal({
             </h2>
             <p className="text-xs text-zinc-400 font-mono-tabular truncate">
               {episode?.airDate ? episode.airDate.slice(0, 4) : movie.releaseYear} ·{' '}
-              {movie.director} · {quality}
+              {movie.mediaType === 'SERIES' && !episode && playerMode === 'custom'
+                ? 'S1 E1 · '
+                : ''}
+              {movie.director} · {playerMode === 'custom' ? 'Custom Stream' : quality}
             </p>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            {youtubeVideo && (
-              <div className="flex items-center rounded-full bg-white/10 p-0.5 text-xs backdrop-blur-xl ring-1 ring-inset ring-white/18">
-                <button
-                  type="button"
-                  onClick={() => setPlayerMode('trailer')}
-                  className={`rounded-full px-3 py-1 font-medium transition-all whitespace-nowrap ${
-                    playerMode === 'trailer'
-                      ? 'bg-white text-[#111111] shadow-sm'
-                      : 'text-zinc-300 hover:text-white'
-                  }`}
-                >
-                  Official Trailer
-                </button>
+          <div className="flex max-w-full flex-wrap items-center gap-2 shrink-0 sm:gap-2.5">
+            {streamingMode && !customStreamUrl && onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-3 py-1.5 text-xs font-medium text-white ring-1 ring-inset ring-white/20 transition-colors hover:bg-white/22 whitespace-nowrap"
+              >
+                <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Add Stream Link</span>
+              </button>
+            )}
+
+            {(customStreamUrl || youtubeVideo) && (
+              <div className="scrollbar-hide flex max-w-full items-center overflow-x-auto rounded-full bg-white/10 p-0.5 text-[11px] backdrop-blur-xl ring-1 ring-inset ring-white/18 sm:text-xs">
+                {customStreamUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setPlayerMode('custom')}
+                    className={`rounded-full px-3 py-1 font-medium transition-all whitespace-nowrap ${
+                      playerMode === 'custom'
+                        ? 'bg-white text-[#111111] shadow-sm'
+                        : 'text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    Custom Stream
+                  </button>
+                )}
+                {youtubeVideo && (
+                  <button
+                    type="button"
+                    onClick={() => setPlayerMode('trailer')}
+                    className={`rounded-full px-3 py-1 font-medium transition-all whitespace-nowrap ${
+                      playerMode === 'trailer'
+                        ? 'bg-white text-[#111111] shadow-sm'
+                        : 'text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    Official Trailer
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setPlayerMode('stream')}
@@ -174,6 +229,19 @@ export default function CinemaPlayerModal({
                   Cinema Master
                 </button>
               </div>
+            )}
+
+            {playerMode === 'custom' && customStreamUrl && (
+              <a
+                href={customStreamUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Open stream link in new tab"
+                title="Open stream link in new tab"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/12 text-white ring-1 ring-inset ring-white/20 backdrop-blur-xl transition-all hover:bg-white/24 active:scale-95"
+              >
+                <ExternalLink className="h-4 w-4" aria-hidden="true" />
+              </a>
             )}
 
             <button
@@ -189,7 +257,28 @@ export default function CinemaPlayerModal({
 
         {/* Viewport Stage (16:9 Cinema Aspect) */}
         <div className="relative aspect-video w-full overflow-hidden bg-black">
-          {playerMode === 'trailer' && youtubeVideo ? (
+          {playerMode === 'custom' && customStreamUrl ? (
+            isDirectVideoStream(customStreamUrl) ? (
+              <video
+                key={customStreamUrl}
+                src={customStreamUrl}
+                controls
+                autoPlay
+                playsInline
+                className="h-full w-full bg-black object-contain"
+              />
+            ) : (
+              <iframe
+                key={customStreamUrl}
+                src={customStreamUrl}
+                title={`${movie.title} stream`}
+                allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                allowFullScreen
+                referrerPolicy="no-referrer"
+                className="h-full w-full border-0 bg-black"
+              />
+            )
+          ) : playerMode === 'trailer' && youtubeVideo ? (
             <iframe
               src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(
                 youtubeVideo.key
