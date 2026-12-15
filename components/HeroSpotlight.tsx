@@ -325,11 +325,6 @@ export default function HeroSpotlight({
                 transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
                 className="flex w-full flex-col items-center sm:items-start"
               >
-                <p className="mb-2.5 text-[11px] font-semibold tracking-[0.22em] uppercase text-white/90 drop-shadow-[0_1px_8px_rgba(0,0,0,0.65)] sm:mb-3 sm:text-xs">
-                  <span className="text-[#E50914] font-bold">K</span>{' '}
-                  {isSeries ? 'SERIES' : 'FILM'}
-                </p>
-
                 <MovieTitleLogo key={movie.id} movie={movie} size="hero" align="responsive-center" />
 
                 {/* Unboxed Metadata Line */}

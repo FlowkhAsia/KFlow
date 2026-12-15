@@ -255,13 +255,6 @@ export default function MovieCard({
             {/* Measured Cinema Gradient Scrim */}
             <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-black/15" />
 
-            {/* Top-Left Brand Kicker on Hover */}
-            <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-3 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-              <span className="text-[10px] font-semibold tracking-wider uppercase text-white/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
-                <span className="text-[#E50914] font-bold">K</span> {isSeries ? 'SERIES' : 'FILM'}
-              </span>
-            </div>
-
             {/* Official Logo Title or Clean Display Title */}
             <div className="absolute inset-x-0 bottom-0 flex flex-col justify-end p-3.5 pr-12">
               {movie.logoUrl && !logoError ? (
@@ -314,16 +307,13 @@ export default function MovieCard({
             />
           </button>
 
-          {/* Soft Top-Left Corner Vignette + Apple TV+ Frosted-Glass Rank Numeral + Hover K Label */}
+          {/* Soft Top-Left Corner Vignette + Apple TV+ Frosted-Glass Rank Numeral */}
           <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-[radial-gradient(ellipse_at_top_left,rgba(0,0,0,0.34)_0%,rgba(0,0,0,0.1)_45%,transparent_72%)]" />
           <span
             aria-hidden="true"
             className="pointer-events-none absolute left-[7.5%] top-[5.5%] z-10 font-display text-[29cqw] font-bold leading-[0.84] tracking-[-0.045em] bg-gradient-to-b from-white via-white/92 to-white/68 bg-clip-text text-transparent drop-shadow-[0_2px_14px_rgba(0,0,0,0.45)] select-none"
           >
             {rank}
-          </span>
-          <span className="pointer-events-none absolute right-2.5 top-2.5 z-10 text-[10px] font-semibold tracking-wider uppercase text-white/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)] opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-            <span className="text-[#E50914] font-bold">K</span> {isSeries ? 'SERIES' : 'FILM'}
           </span>
 
           {/* Bottom Centered Title Logo + Single Genre */}
@@ -374,16 +364,6 @@ export default function MovieCard({
             posterTheme={movie.posterTheme}
           />
         </button>
-
-        {/* Subtle Top-Left Brand Kicker */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between bg-gradient-to-b from-black/70 via-black/25 to-transparent p-2.5">
-          <span className="text-[10px] font-semibold tracking-wider uppercase text-white/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
-            <span className="text-[#E50914] font-bold">K</span>{' '}
-            <span className="opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-              {isSeries ? 'SERIES' : 'FILM'}
-            </span>
-          </span>
-        </div>
 
         {threeDotButton}
       </div>

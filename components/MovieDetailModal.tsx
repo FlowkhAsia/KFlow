@@ -1012,11 +1012,6 @@ function MovieDetailBody({
         <div className="relative z-10 mx-auto w-full max-w-[1800px] px-4 pb-10 pt-[35vh] sm:px-7 sm:pb-12 sm:pt-28 md:px-10 md:pb-16 lg:px-12 xl:px-14 2xl:px-16">
           <div className="grid gap-8 lg:grid-cols-[1.35fr_1fr] lg:items-end">
             <div className="flex flex-col items-center text-center sm:items-start sm:text-left">
-              <p className="mb-2.5 text-[11px] font-semibold tracking-[0.22em] uppercase text-white/90 drop-shadow-[0_1px_8px_rgba(0,0,0,0.65)] sm:mb-3">
-                <span className="font-bold text-[#E50914]">K</span>{' '}
-                {isSeries ? 'SERIES' : 'FILM'}
-              </p>
-
               <MovieTitleLogo key={movie.id} movie={movie} size="hero" align="responsive-center" />
 
               {movie.tagline && (
@@ -1698,38 +1693,27 @@ function MovieDetailBody({
             subtitle={`If you liked ${movie.title}, you might also like…`}
             itemCount={movie.similar?.length ?? 0}
           >
-            {(movie.similar ?? []).map((sim) => {
-              const simIsSeries = sim.mediaType === 'SERIES';
-              return (
-                <button
-                  key={sim.id}
-                  type="button"
-                  onMouseEnter={() => prefetchMovieDetail(sim.id)}
-                  onFocus={() => prefetchMovieDetail(sim.id)}
-                  onTouchStart={() => prefetchMovieDetail(sim.id)}
-                  onClick={() => onSelectMovieById(sim.id, similarToSeedMovie(sim))}
-                  aria-label={sim.title}
+            {(movie.similar ?? []).map((sim) => (
+              <button
+                key={sim.id}
+                type="button"
+                onMouseEnter={() => prefetchMovieDetail(sim.id)}
+                onFocus={() => prefetchMovieDetail(sim.id)}
+                onTouchStart={() => prefetchMovieDetail(sim.id)}
+                onClick={() => onSelectMovieById(sim.id, similarToSeedMovie(sim))}
+                aria-label={sim.title}
+                title={sim.title}
+                className="group relative aspect-[2/3] w-[42%] shrink-0 snap-start overflow-hidden rounded-xl bg-[#181818] text-left touch-manipulation transition-transform duration-200 ease-out hover:scale-[1.03] active:scale-[0.97] after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-xl after:ring-1 after:ring-inset after:ring-white/12 after:transition-colors after:duration-150 hover:after:ring-white/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:w-[calc((100%-37px)/4)] md:w-[calc((100%-57px)/5)] lg:w-[calc((100%-81px)/6)] xl:w-[calc((100%-97px)/7)] 2xl:w-[calc((100%-113px)/8)]"
+              >
+                <PosterArtwork
                   title={sim.title}
-                  className="group relative aspect-[2/3] w-[42%] shrink-0 snap-start overflow-hidden rounded-xl bg-[#181818] text-left touch-manipulation transition-transform duration-200 ease-out hover:scale-[1.03] active:scale-[0.97] after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-xl after:ring-1 after:ring-inset after:ring-white/12 after:transition-colors after:duration-150 hover:after:ring-white/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:w-[calc((100%-37px)/4)] md:w-[calc((100%-57px)/5)] lg:w-[calc((100%-81px)/6)] xl:w-[calc((100%-97px)/7)] 2xl:w-[calc((100%-113px)/8)]"
-                >
-                  <PosterArtwork
-                    title={sim.title}
-                    director={sim.director}
-                    releaseYear={sim.releaseYear}
-                    posterUrl={sim.posterUrl}
-                    posterTheme={sim.posterTheme}
-                  />
-                  <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between bg-gradient-to-b from-black/70 via-black/25 to-transparent p-2.5">
-                    <span className="text-[10px] font-semibold tracking-wider uppercase text-white/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
-                      <span className="text-[#E50914] font-bold">K</span>{' '}
-                      <span className="opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
-                        {simIsSeries ? 'SERIES' : 'FILM'}
-                      </span>
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
+                  director={sim.director}
+                  releaseYear={sim.releaseYear}
+                  posterUrl={sim.posterUrl}
+                  posterTheme={sim.posterTheme}
+                />
+              </button>
+            ))}
           </DetailScrollRow>
         ) : isLoadingDetails ? (
           <section id="detail-related-section" aria-hidden="true">
