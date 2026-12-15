@@ -194,7 +194,15 @@ interface TmdbMediaRaw {
     crew?: { id: number; name: string; job: string }[];
   };
   videos?: {
-    results?: { id: string; name: string; key: string; site: string; type: string }[];
+    results?: {
+      id: string;
+      name: string;
+      key: string;
+      site: string;
+      type: string;
+      official?: boolean;
+      published_at?: string;
+    }[];
   };
   'watch/providers'?: {
     results?: Record<string, TmdbWatchLocaleRaw>;
@@ -442,15 +450,26 @@ function mapTmdbMedia(
     region
   );
 
+  const seenVideoKeys = new Set<string>();
   const videos: VideoAsset[] = (raw.videos?.results ?? [])
-    .filter((v) => v.site === 'YouTube' && (v.type === 'Trailer' || v.type === 'Teaser'))
-    .slice(0, 3)
+    .filter((v) => {
+      if (v.site !== 'YouTube' || !v.key || v.type !== 'Trailer') return false;
+      if (seenVideoKeys.has(v.key)) return false;
+      seenVideoKeys.add(v.key);
+      return true;
+    })
+    .sort((a, b) => {
+      const officialDiff = (b.official ? 1 : 0) - (a.official ? 1 : 0);
+      if (officialDiff !== 0) return officialDiff;
+      return (b.published_at ?? '').localeCompare(a.published_at ?? '');
+    })
+    .slice(0, 24)
     .map((v) => ({
       id: v.id,
       name: v.name,
       key: v.key,
       site: v.site,
-      type: v.type === 'Teaser' ? 'Teaser' : 'Trailer',
+      type: 'Trailer',
     }));
 
   const recommendedRaw = raw.recommendations?.results ?? [];

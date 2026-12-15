@@ -6,8 +6,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronsUpDown,
-  ExternalLink,
-  Globe,
   LayoutGrid,
   MoreHorizontal,
   Play,
@@ -39,6 +37,7 @@ import type {
   MovieSummary,
   ProductionCompany,
   TvSeason,
+  VideoAsset,
 } from '@/lib/types';
 import MovieCard from './MovieCard';
 import MovieTitleLogo from './MovieTitleLogo';
@@ -53,6 +52,7 @@ interface MovieDetailModalProps {
   onBack?: () => void;
   onClose: () => void;
   onWatch: (movie: Movie, episode?: Episode) => void;
+  onWatchTrailer?: (movie: Movie, trailer: VideoAsset) => void;
   onToggleWatchlist: (movieId: string) => void;
   onSelectMovieById: (movieId: string, seedMovie?: Movie) => void;
   onSelectProductionCompany?: (company: ProductionCompany) => void;
@@ -257,7 +257,7 @@ function DetailScrollRow({
 
         <div
           ref={scrollerRef}
-          className="scrollbar-hide -mx-[2px] flex snap-x snap-mandatory gap-2.5 overflow-x-auto scroll-smooth scroll-px-[2px] px-[2px] pb-2 sm:gap-3 md:gap-3.5 lg:gap-4"
+          className="scrollbar-hide -mx-[2px] flex snap-x snap-mandatory gap-2.5 overflow-x-auto scroll-smooth scroll-px-[2px] px-[2px] py-1.5 pb-2 sm:gap-3 md:gap-3.5 lg:gap-4"
         >
           {children}
         </div>
@@ -558,6 +558,7 @@ export default function MovieDetailModal({
   onBack,
   onClose,
   onWatch,
+  onWatchTrailer,
   onToggleWatchlist,
   onSelectMovieById,
   onSelectProductionCompany,
@@ -624,6 +625,7 @@ export default function MovieDetailModal({
           hasCustomStream={hasCustomStream}
           onClose={onClose}
           onWatch={onWatch}
+          onWatchTrailer={onWatchTrailer}
           onToggleWatchlist={onToggleWatchlist}
           onSelectMovieById={onSelectMovieById}
           onSelectProductionCompany={onSelectProductionCompany}
@@ -642,6 +644,7 @@ function MovieDetailBody({
   hasCustomStream = false,
   onClose,
   onWatch,
+  onWatchTrailer,
   onToggleWatchlist,
   onSelectMovieById,
   onSelectProductionCompany,
@@ -661,6 +664,7 @@ function MovieDetailBody({
   const [backdropError, setBackdropError] = useState(false);
   const [failedCast, setFailedCast] = useState<Record<string, boolean>>({});
   const [failedEpisodeStills, setFailedEpisodeStills] = useState<Record<number, boolean>>({});
+  const [failedTrailerThumbs, setFailedTrailerThumbs] = useState<Record<string, boolean>>({});
   const [failedCompanyLogos, setFailedCompanyLogos] = useState<Record<string, boolean>>({});
   const [nowTimestamp, setNowTimestamp] = useState<number>(() => Date.now());
   const [selectedSeasonNumber, setSelectedSeasonNumber] = useState<number>(
@@ -952,7 +956,6 @@ function MovieDetailBody({
         })
       : null;
 
-  const wp = movie.watchAvailability;
   const isSeries = movie.mediaType === 'SERIES';
   const seasons = movie.seasons ?? [];
   const activeSeasonSummary =
@@ -966,7 +969,17 @@ function MovieDetailBody({
         movie.episodesCount ? ` · ${movie.episodesCount} Episodes` : ''
       }`
     : `${movie.runtimeMinutes}m`;
-  const hasTrailer = (movie.videos ?? []).some((v) => v.site === 'YouTube' && v.key);
+  const trailers = useMemo(() => {
+    const seenKeys = new Set<string>();
+    return (movie.videos ?? []).filter((v) => {
+      if (v.site !== 'YouTube' || !v.key || v.type !== 'Trailer' || seenKeys.has(v.key)) {
+        return false;
+      }
+      seenKeys.add(v.key);
+      return true;
+    });
+  }, [movie.videos]);
+  const hasTrailer = trailers.length > 0;
 
   return (
     <motion.div
@@ -1589,59 +1602,76 @@ function MovieDetailBody({
             document.body
           )}
 
-        {/* Global Watch Providers (TMDB Real-Time Availability) */}
-        <section>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <Globe className="h-5 w-5 text-[#E50914]" aria-hidden="true" />
-              <h2 className="font-display text-xl font-semibold tracking-tight text-white">
-                How to Watch
-              </h2>
-              {isLoadingDetails && (
-                <span className="text-xs text-[#999999]">Updating availability...</span>
-              )}
+        {/* Trailers Row (All YouTube Trailers, Teasers & Featurettes Above Cast & Crew) */}
+        {trailers.length > 0 ? (
+          <DetailScrollRow
+            id="detail-trailers-section"
+            title="Trailers"
+            itemCount={trailers.length}
+            resetKey={movie.id}
+          >
+            {trailers.map((video, idx) => {
+              const thumbKey = `${movie.id}-${video.key}`;
+              const thumbSrc = !failedTrailerThumbs[thumbKey]
+                ? `https://i.ytimg.com/vi/${encodeURIComponent(video.key)}/hqdefault.jpg`
+                : movie.backdropUrl;
+              return (
+                <button
+                  key={video.id || video.key}
+                  type="button"
+                  onClick={() =>
+                    onWatchTrailer ? onWatchTrailer(movie, video) : onWatch(movie)
+                  }
+                  aria-label={`Play ${video.name}`}
+                  className="group/trailer flex w-[78%] shrink-0 snap-start cursor-pointer flex-col text-left touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:w-[calc((100%-13px)/2)] md:w-[calc((100%-29px)/3)] lg:w-[calc((100%-49px)/4)]"
+                >
+                  <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-[#1C1C1E] after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-xl after:ring-1 after:ring-inset after:ring-white/12 after:transition-colors after:duration-150 group-hover/trailer:after:ring-white/35">
+                    {thumbSrc ? (
+                      <Image
+                        src={thumbSrc}
+                        alt={video.name}
+                        fill
+                        priority={idx < 4}
+                        loading={idx < 4 ? undefined : 'lazy'}
+                        sizes="(max-width: 640px) 78vw, (max-width: 1024px) 34vw, 25vw"
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedTrailerThumbs((prev) => ({
+                            ...prev,
+                            [thumbKey]: true,
+                          }))
+                        }
+                        className="object-cover object-center"
+                      />
+                    ) : (
+                      <div
+                        className="h-full w-full"
+                        style={{
+                          background: `radial-gradient(circle at 65% 35%, ${movie.posterTheme.accent}35 0%, ${movie.posterTheme.bgTo} 55%, #18181B 100%)`,
+                        }}
+                      />
+                    )}
+                  </div>
+                  <p className="mt-2 w-full truncate text-[13px] font-semibold text-white/95 transition-colors group-hover/trailer:text-white sm:text-sm">
+                    {video.name}
+                  </p>
+                </button>
+              );
+            })}
+          </DetailScrollRow>
+        ) : isLoadingDetails ? (
+          <section id="detail-trailers-section" aria-hidden="true">
+            <div className="h-6 w-24 animate-pulse rounded bg-white/12" />
+            <div className="mt-5 flex gap-3 overflow-hidden">
+              {[0, 1, 2, 3].map((idx) => (
+                <div
+                  key={idx}
+                  className="aspect-video w-[78%] shrink-0 animate-pulse rounded-xl bg-white/[0.08] sm:w-[calc((100%-13px)/2)] md:w-[calc((100%-29px)/3)] lg:w-[calc((100%-49px)/4)]"
+                />
+              ))}
             </div>
-
-            {wp?.link && (
-              <a
-                href={wp.link}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-4 py-1.5 text-xs font-medium text-[#E5E5E5] ring-1 ring-inset ring-white/15 backdrop-blur-md transition-colors hover:bg-white/20 hover:text-white"
-              >
-                <span>TMDB Watch Index</span>
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              </a>
-            )}
-          </div>
-
-          <div className="mt-5 grid gap-4 sm:grid-cols-3">
-            <div className="rounded-2xl bg-[#1C1C1E] p-5 ring-1 ring-white/10">
-              <p className="text-xs font-medium text-[#8E8E93]">Stream</p>
-              <p className="mt-1.5 text-sm font-semibold text-white md:text-base">
-                {(wp?.flatrate?.length ?? 0) > 0
-                  ? (wp?.flatrate ?? []).map((p) => p.providerName).join(', ')
-                  : 'Not in subscription flatrate'}
-              </p>
-            </div>
-            <div className="rounded-2xl bg-[#1C1C1E] p-5 ring-1 ring-white/10">
-              <p className="text-xs font-medium text-[#8E8E93]">Rent</p>
-              <p className="mt-1.5 text-sm font-semibold text-white md:text-base">
-                {(wp?.rent?.length ?? 0) > 0
-                  ? (wp?.rent ?? []).map((p) => p.providerName).join(', ')
-                  : 'Unavailable'}
-              </p>
-            </div>
-            <div className="rounded-2xl bg-[#1C1C1E] p-5 ring-1 ring-white/10">
-              <p className="text-xs font-medium text-[#8E8E93]">Buy</p>
-              <p className="mt-1.5 text-sm font-semibold text-white md:text-base">
-                {(wp?.buy?.length ?? 0) > 0
-                  ? (wp?.buy ?? []).map((p) => p.providerName).join(', ')
-                  : 'Unavailable'}
-              </p>
-            </div>
-          </div>
-        </section>
+          </section>
+        ) : null}
 
         {/* Cast & Crew Row (Rectangular Portrait Cards with TMDB Photos + Arrows) */}
         {(movie.cast?.length ?? 0) > 0 && (
@@ -1703,7 +1733,7 @@ function MovieDetailBody({
                 onClick={() => onSelectMovieById(sim.id, similarToSeedMovie(sim))}
                 aria-label={sim.title}
                 title={sim.title}
-                className="group relative aspect-[2/3] w-[42%] shrink-0 snap-start overflow-hidden rounded-xl bg-[#181818] text-left touch-manipulation transition-transform duration-200 ease-out hover:scale-[1.03] active:scale-[0.97] after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-xl after:ring-1 after:ring-inset after:ring-white/12 after:transition-colors after:duration-150 hover:after:ring-white/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:w-[calc((100%-37px)/4)] md:w-[calc((100%-57px)/5)] lg:w-[calc((100%-81px)/6)] xl:w-[calc((100%-97px)/7)] 2xl:w-[calc((100%-113px)/8)]"
+                className="group relative aspect-[2/3] w-[42%] shrink-0 snap-start overflow-hidden rounded-xl bg-[#181818] text-left touch-manipulation after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-xl after:ring-1 after:ring-inset after:ring-white/12 after:transition-colors after:duration-150 hover:after:ring-white/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:w-[calc((100%-37px)/4)] md:w-[calc((100%-57px)/5)] lg:w-[calc((100%-81px)/6)] xl:w-[calc((100%-97px)/7)] 2xl:w-[calc((100%-113px)/8)]"
               >
                 <PosterArtwork
                   title={sim.title}

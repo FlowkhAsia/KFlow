@@ -3,26 +3,22 @@
 import Image from 'next/image';
 import {
   Captions,
-  ExternalLink,
-  Maximize2,
-  Minimize2,
+  ChevronLeft,
   Pause,
   Play,
-  Proportions,
   RotateCcw,
   RotateCw,
-  Settings,
   Volume2,
   VolumeX,
-  X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { buildCustomStreamUrl, isDirectVideoStream } from '@/lib/streaming-url';
-import type { Episode, Movie } from '@/lib/types';
+import type { Episode, Movie, VideoAsset } from '@/lib/types';
 
 interface CinemaPlayerModalProps {
   movie: Movie;
   episode?: Episode | null;
+  trailer?: VideoAsset | null;
   defaultSubtitles?: boolean;
   defaultQuality?: 'Auto' | '1080p' | '720p';
   streamingMode?: boolean;
@@ -44,19 +40,18 @@ function formatTimecode(seconds: number): string {
 export default function CinemaPlayerModal({
   movie,
   episode = null,
+  trailer = null,
   defaultSubtitles = true,
   defaultQuality = 'Auto',
   streamingMode = false,
   customStreamingUrl = '',
-  onOpenSettings,
   onClose,
 }: CinemaPlayerModalProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const runtimeMinutes = episode?.runtimeMinutes ?? movie.runtimeMinutes;
   const totalSeconds = Math.max(runtimeMinutes * 60, 120);
 
   const customStreamUrl = useMemo(() => {
-    if (!streamingMode || !customStreamingUrl) return null;
+    if (!streamingMode || !customStreamingUrl || trailer) return null;
     return buildCustomStreamUrl(customStreamingUrl, {
       tmdbId: movie.tmdbId,
       mediaType: movie.mediaType,
@@ -66,23 +61,29 @@ export default function CinemaPlayerModal({
   }, [
     streamingMode,
     customStreamingUrl,
+    trailer,
     movie.tmdbId,
     movie.mediaType,
     episode?.seasonNumber,
     episode?.episodeNumber,
   ]);
 
-  const youtubeVideo = (movie.videos ?? []).find((v) => v.site === 'YouTube' && v.key);
-  const [playerMode, setPlayerMode] = useState<'custom' | 'stream' | 'trailer'>(
-    customStreamUrl ? 'custom' : episode ? 'stream' : youtubeVideo ? 'trailer' : 'stream'
-  );
+  const youtubeVideo =
+    trailer ?? (movie.videos ?? []).find((v) => v.site === 'YouTube' && v.key);
+  const playerMode: 'custom' | 'stream' | 'trailer' = trailer
+    ? 'trailer'
+    : customStreamUrl
+      ? 'custom'
+      : episode
+        ? 'stream'
+        : youtubeVideo
+          ? 'trailer'
+          : 'stream';
   const [isPlaying, setIsPlaying] = useState(true);
   const [currentSeconds, setCurrentSeconds] = useState(14);
   const [isMuted, setIsMuted] = useState(false);
   const [showSubtitles, setShowSubtitles] = useState(defaultSubtitles);
   const [quality, setQuality] = useState<'Auto' | '1080p' | '720p'>(defaultQuality);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [scaleMode, setScaleMode] = useState<'full' | 'cinema'>('full');
 
   const chapters = [
     { label: '01. Overture', time: 0 },
@@ -117,281 +118,135 @@ export default function CinemaPlayerModal({
     return () => window.clearInterval(interval);
   }, [isPlaying, playerMode, totalSeconds]);
 
-  const toggleFullscreen = useCallback(async () => {
-    if (!containerRef.current) return;
-    try {
-      if (!document.fullscreenElement) {
-        await containerRef.current.requestFullscreen();
-        setIsFullscreen(true);
-      } else {
-        await document.exitFullscreen();
-        setIsFullscreen(false);
-      }
-    } catch {
-      setIsFullscreen((prev) => !prev);
-    }
-  }, []);
-
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-
-    const onFullscreenChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
-    };
-    document.addEventListener('fullscreenchange', onFullscreenChange);
-
     return () => {
       document.body.style.overflow = previousOverflow;
-      document.removeEventListener('fullscreenchange', onFullscreenChange);
     };
   }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (document.fullscreenElement) {
-          void document.exitFullscreen();
-        } else {
-          onClose();
-        }
+        onClose();
       } else if (e.key === ' ' && playerMode === 'stream') {
         e.preventDefault();
         setIsPlaying((p) => !p);
       } else if (e.key.toLowerCase() === 'm') {
         setIsMuted((m) => !m);
-      } else if (e.key.toLowerCase() === 'f') {
-        void toggleFullscreen();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, playerMode, toggleFullscreen]);
+  }, [onClose, playerMode]);
 
   const progressPct = Math.min(100, (currentSeconds / totalSeconds) * 100);
-  const stageFrameClass =
-    scaleMode === 'full'
-      ? 'h-full w-full'
-      : 'aspect-video h-[min(100cqh,calc(100cqw*9/16))] w-[min(100cqw,calc(100cqh*16/9))]';
 
   return (
     <div
-      ref={containerRef}
       role="dialog"
       aria-modal="true"
       aria-label={`Streaming player for ${movie.title}`}
       className="fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col overflow-hidden bg-black text-white"
     >
-      {/* Top Player Header */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-white/10 bg-[#09090B]/95 px-3 py-2.5 backdrop-blur-xl sm:px-5 sm:py-3">
-          <div className="min-w-0 flex-1">
-            <h2 className="font-display text-base font-semibold text-white truncate">
-              {episode
-                ? `${movie.title} · S${episode.seasonNumber} E${episode.episodeNumber}: ${episode.name}`
-                : movie.title}
-            </h2>
-            <p className="text-xs text-zinc-400 font-mono-tabular truncate">
-              {episode?.airDate ? episode.airDate.slice(0, 4) : movie.releaseYear} ·{' '}
-              {movie.mediaType === 'SERIES' && !episode && playerMode === 'custom'
-                ? 'S1 E1 · '
-                : ''}
-              {movie.director} · {playerMode === 'custom' ? 'Custom Stream' : quality}
-            </p>
-          </div>
+      {/* Floating Back Button */}
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Back"
+        className="absolute left-4 top-4 z-30 inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-xl ring-1 ring-inset ring-white/25 shadow-[0_8px_24px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-white/20 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:left-6 sm:top-5"
+      >
+        <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+      </button>
 
-          <div className="flex max-w-full flex-wrap items-center gap-2 shrink-0 sm:gap-2.5">
-            {streamingMode && !customStreamUrl && onOpenSettings && (
-              <button
-                type="button"
-                onClick={onOpenSettings}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-3 py-1.5 text-xs font-medium text-white ring-1 ring-inset ring-white/20 transition-colors hover:bg-white/22 whitespace-nowrap"
-              >
-                <Settings className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Add Stream Link</span>
-              </button>
-            )}
-
-            {(customStreamUrl || youtubeVideo) && (
-              <div className="scrollbar-hide flex max-w-full items-center overflow-x-auto rounded-full bg-white/10 p-0.5 text-[11px] backdrop-blur-xl ring-1 ring-inset ring-white/18 sm:text-xs">
-                {customStreamUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setPlayerMode('custom')}
-                    className={`rounded-full px-3 py-1 font-medium transition-all whitespace-nowrap ${
-                      playerMode === 'custom'
-                        ? 'bg-white text-[#111111] shadow-sm'
-                        : 'text-zinc-300 hover:text-white'
-                    }`}
-                  >
-                    Custom Stream
-                  </button>
-                )}
-                {youtubeVideo && (
-                  <button
-                    type="button"
-                    onClick={() => setPlayerMode('trailer')}
-                    className={`rounded-full px-3 py-1 font-medium transition-all whitespace-nowrap ${
-                      playerMode === 'trailer'
-                        ? 'bg-white text-[#111111] shadow-sm'
-                        : 'text-zinc-300 hover:text-white'
-                    }`}
-                  >
-                    Official Trailer
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setPlayerMode('stream')}
-                  className={`rounded-full px-3 py-1 font-medium transition-all whitespace-nowrap ${
-                    playerMode === 'stream'
-                      ? 'bg-white text-[#111111] shadow-sm'
-                      : 'text-zinc-300 hover:text-white'
-                  }`}
-                >
-                  Cinema Master
-                </button>
-              </div>
-            )}
-
-            {playerMode === 'custom' && customStreamUrl && (
-              <a
-                href={customStreamUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Open stream link in new tab"
-                title="Open stream link in new tab"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/12 text-white ring-1 ring-inset ring-white/20 backdrop-blur-xl transition-all hover:bg-white/24 active:scale-95 sm:h-9 sm:w-9"
-              >
-                <ExternalLink className="h-4 w-4" aria-hidden="true" />
-              </a>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setScaleMode((m) => (m === 'full' ? 'cinema' : 'full'))}
-              aria-label={scaleMode === 'full' ? 'Switch to 16:9 cinema aspect' : 'Scale to fill screen'}
-              title={scaleMode === 'full' ? '16:9 Cinema Fit' : 'Fill Screen'}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white/12 px-2.5 text-xs font-medium text-white ring-1 ring-inset ring-white/20 backdrop-blur-xl transition-all hover:bg-white/24 active:scale-95 sm:h-9 sm:px-3"
-            >
-              <Proportions className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">
-                {scaleMode === 'full' ? 'Fill' : '16:9'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void toggleFullscreen()}
-              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-              title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/12 text-white ring-1 ring-inset ring-white/20 backdrop-blur-xl transition-all hover:bg-white/24 active:scale-95 sm:h-9 sm:w-9"
-            >
-              {isFullscreen ? (
-                <Minimize2 className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <Maximize2 className="h-4 w-4" aria-hidden="true" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close player"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/12 text-white ring-1 ring-inset ring-white/20 backdrop-blur-xl transition-all hover:bg-white/24 active:scale-95 sm:h-9 sm:w-9"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        {/* Full-Screen Responsive Viewport Stage */}
-        <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden bg-black [container-type:size]">
-          <div className={`relative overflow-hidden bg-black transition-[width,height] duration-200 ${stageFrameClass}`}>
-            {playerMode === 'custom' && customStreamUrl ? (
-              isDirectVideoStream(customStreamUrl) ? (
-                <video
-                  key={customStreamUrl}
-                  src={customStreamUrl}
-                  controls
-                  autoPlay
-                  playsInline
-                  className={`h-full w-full bg-black ${
-                    scaleMode === 'full' ? 'object-contain sm:object-cover' : 'object-contain'
-                  }`}
-                />
-              ) : (
-                <iframe
-                  key={customStreamUrl}
-                  src={customStreamUrl}
-                  title={`${movie.title} stream`}
-                  allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-                  allowFullScreen
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full border-0 bg-black"
-                />
-              )
-            ) : playerMode === 'trailer' && youtubeVideo ? (
-              <iframe
-                src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(
-                  youtubeVideo.key
-                )}?autoplay=1&rel=0`}
-                title={`${movie.title} trailer`}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                className="h-full w-full border-0"
+      {/* Full-Screen Responsive Viewport Stage */}
+      <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden bg-black">
+        <div className="relative h-full w-full overflow-hidden bg-black">
+          {playerMode === 'custom' && customStreamUrl ? (
+            isDirectVideoStream(customStreamUrl) ? (
+              <video
+                key={customStreamUrl}
+                src={customStreamUrl}
+                controls
+                autoPlay
+                playsInline
+                className="h-full w-full bg-black object-contain"
               />
             ) : (
-              <>
-                {/* Atmospheric Cinema Frame Projection */}
-                {stageBackdropUrl ? (
-                  <Image
-                    src={stageBackdropUrl}
-                    alt={episode ? `${movie.title} — ${episode.name}` : movie.title}
-                    fill
-                    sizes="100vw"
-                    referrerPolicy="no-referrer"
-                    className={`object-cover transition-transform duration-[4000ms] ease-linear ${
-                      isPlaying ? 'scale-105' : 'scale-100'
-                    }`}
-                  />
-                ) : (
-                  <div
-                    className="h-full w-full"
-                    style={{
-                      background: `radial-gradient(circle at 60% 40%, ${movie.posterTheme.accent}40 0%, ${movie.posterTheme.bgTo} 50%, #050505 100%)`,
-                    }}
-                  />
+              <iframe
+                key={customStreamUrl}
+                src={customStreamUrl}
+                title={`${movie.title} stream`}
+                allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                allowFullScreen
+                referrerPolicy="no-referrer"
+                className="h-full w-full border-0 bg-black"
+              />
+            )
+          ) : playerMode === 'trailer' && youtubeVideo ? (
+            <iframe
+              key={youtubeVideo.key}
+              src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(
+                youtubeVideo.key
+              )}?autoplay=1&rel=0`}
+              title={youtubeVideo.name || `${movie.title} trailer`}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+              className="h-full w-full border-0"
+            />
+          ) : (
+            <>
+              {/* Atmospheric Cinema Frame Projection */}
+              {stageBackdropUrl ? (
+                <Image
+                  src={stageBackdropUrl}
+                  alt={episode ? `${movie.title} — ${episode.name}` : movie.title}
+                  fill
+                  sizes="100vw"
+                  referrerPolicy="no-referrer"
+                  className={`object-cover transition-transform duration-[4000ms] ease-linear ${
+                    isPlaying ? 'scale-105' : 'scale-100'
+                  }`}
+                />
+              ) : (
+                <div
+                  className="h-full w-full"
+                  style={{
+                    background: `radial-gradient(circle at 60% 40%, ${movie.posterTheme.accent}40 0%, ${movie.posterTheme.bgTo} 50%, #050505 100%)`,
+                  }}
+                />
+              )}
+
+              {/* Letterbox & Vignette */}
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/50" />
+
+              {/* Center Play/Pause Overlay Trigger */}
+              <button
+                type="button"
+                onClick={() => setIsPlaying((p) => !p)}
+                aria-label={isPlaying ? 'Pause stream' : 'Resume stream'}
+                className="absolute inset-0 flex items-center justify-center focus-visible:outline-none"
+              >
+                {!isPlaying && (
+                  <span className="flex h-16 w-16 items-center justify-center rounded-full border border-white/25 bg-black/70 text-white backdrop-blur-sm">
+                    <Play className="h-7 w-7 fill-current ml-0.5" aria-hidden="true" />
+                  </span>
                 )}
+              </button>
 
-                {/* Letterbox & Vignette */}
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/50" />
-
-                {/* Center Play/Pause Overlay Trigger */}
-                <button
-                  type="button"
-                  onClick={() => setIsPlaying((p) => !p)}
-                  aria-label={isPlaying ? 'Pause stream' : 'Resume stream'}
-                  className="absolute inset-0 flex items-center justify-center focus-visible:outline-none"
-                >
-                  {!isPlaying && (
-                    <span className="flex h-16 w-16 items-center justify-center rounded-full border border-white/25 bg-black/70 text-white backdrop-blur-sm">
-                      <Play className="h-7 w-7 fill-current ml-0.5" aria-hidden="true" />
-                    </span>
-                  )}
-                </button>
-
-                {/* Subtitles Track */}
-                {showSubtitles && (
-                  <div className="pointer-events-none absolute inset-x-0 bottom-6 flex justify-center px-4 sm:bottom-8 sm:px-6">
-                    <p className="max-w-2xl rounded-md bg-black/75 px-3.5 py-1.5 text-center text-xs font-medium text-zinc-100 backdrop-blur-sm sm:px-4 sm:text-sm md:text-base">
-                      {activeSubtitle}
-                    </p>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
+              {/* Subtitles Track */}
+              {showSubtitles && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-6 flex justify-center px-4 sm:bottom-8 sm:px-6">
+                  <p className="max-w-2xl rounded-md bg-black/75 px-3.5 py-1.5 text-center text-xs font-medium text-zinc-100 backdrop-blur-sm sm:px-4 sm:text-sm md:text-base">
+                    {activeSubtitle}
+                  </p>
+                </div>
+              )}
+            </>
+          )}
         </div>
+      </div>
 
         {/* Transport & Chapter Bar (Stream Mode) */}
         {playerMode === 'stream' && (

@@ -23,6 +23,7 @@ import type {
   SortOption,
   StreamingPagePayload,
   Studio,
+  VideoAsset,
 } from '@/lib/types';
 import CinemaPlayerModal from './CinemaPlayerModal';
 import GraphQLInspectorDrawer from './GraphQLInspectorDrawer';
@@ -260,6 +261,9 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
   const [playingTarget, setPlayingTarget] = useState<{
     movie: Movie;
     episode?: Episode | null;
+    trailer?: VideoAsset | null;
+    returnMovie?: Movie | null;
+    returnHistory?: Movie[];
   } | null>(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -1652,9 +1656,30 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
             setDetailHistory([]);
           }}
           onWatch={(m, ep) => {
+            const previousMovie = selectedMovie ?? m;
+            const previousHistory = detailHistory;
             setSelectedMovie(null);
             setDetailHistory([]);
-            setPlayingTarget({ movie: m, episode: ep ?? null });
+            setPlayingTarget({
+              movie: m,
+              episode: ep ?? null,
+              trailer: null,
+              returnMovie: previousMovie,
+              returnHistory: previousHistory,
+            });
+          }}
+          onWatchTrailer={(m, trailer) => {
+            const previousMovie = selectedMovie ?? m;
+            const previousHistory = detailHistory;
+            setSelectedMovie(null);
+            setDetailHistory([]);
+            setPlayingTarget({
+              movie: m,
+              episode: null,
+              trailer,
+              returnMovie: previousMovie,
+              returnHistory: previousHistory,
+            });
           }}
           onToggleWatchlist={handleToggleWatchlist}
           onSelectMovieById={handleSelectMovieById}
@@ -1668,6 +1693,7 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
         <CinemaPlayerModal
           movie={playingTarget.movie}
           episode={playingTarget.episode}
+          trailer={playingTarget.trailer}
           defaultSubtitles={preferences.defaultSubtitles}
           defaultQuality={preferences.defaultQuality}
           streamingMode={preferences.streamingMode}
@@ -1676,7 +1702,13 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
             setPlayingTarget(null);
             setIsSettingsOpen(true);
           }}
-          onClose={() => setPlayingTarget(null)}
+          onClose={() => {
+            if (playingTarget.returnMovie) {
+              setDetailHistory(playingTarget.returnHistory ?? []);
+              setSelectedMovie(playingTarget.returnMovie);
+            }
+            setPlayingTarget(null);
+          }}
         />
       )}
 
