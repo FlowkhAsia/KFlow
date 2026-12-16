@@ -874,14 +874,25 @@ export interface CatalogSliceParams {
 }
 
 const CATALOG_CACHE_TTL_MS = 5 * 60 * 1000;
-const catalogSliceCache = new Map<string, { expiresAt: number; payload: CatalogSlicePayload }>();
+const DETAIL_CACHE_TTL_MS = 15 * 60 * 1000;
+const CATALOG_CACHE_MAX_ENTRIES = 80;
+const MOVIE_DETAIL_CACHE_MAX_ENTRIES = 120;
+const TV_SEASON_CACHE_MAX_ENTRIES = 100;
+const MOVIE_COLLECTION_CACHE_MAX_ENTRIES = 50;
+
+interface ExpiringValue<T> {
+  expiresAt: number;
+  value: T;
+}
+
+const catalogSliceCache = new Map<string, ExpiringValue<CatalogSlicePayload>>();
 const inflightCatalogSliceRequests = new Map<
   string,
   Promise<{ payload: CatalogSlicePayload; trace?: GraphQLTrace }>
 >();
-const movieDetailCache = new Map<string, Movie>();
-const tvSeasonCache = new Map<string, TvSeason>();
-const movieCollectionCache = new Map<number, MovieCollection>();
+const movieDetailCache = new Map<string, ExpiringValue<Movie>>();
+const tvSeasonCache = new Map<string, ExpiringValue<TvSeason>>();
+const movieCollectionCache = new Map<number, ExpiringValue<MovieCollection>>();
 const inflightMovieDetailRequests = new Map<
   string,
   Promise<{ movie: Movie | null; trace?: GraphQLTrace }>
@@ -894,6 +905,72 @@ const inflightMovieCollectionRequests = new Map<
   number,
   Promise<{ collection: MovieCollection | null; trace?: GraphQLTrace }>
 >();
+const pendingHoverPrefetchTimers = new Map<string, number>();
+
+function getBoundedClientCache<K, V>(
+  cache: Map<K, ExpiringValue<V>>,
+  key: K
+): V | null {
+  const entry = cache.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    cache.delete(key);
+    return null;
+  }
+  cache.delete(key);
+  cache.set(key, entry);
+  return entry.value;
+}
+
+function setBoundedClientCache<K, V>(
+  cache: Map<K, ExpiringValue<V>>,
+  key: K,
+  value: V,
+  ttlMs: number,
+  maxEntries: number
+): void {
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= maxEntries) {
+    const now = Date.now();
+    for (const [k, entry] of cache.entries()) {
+      if (entry.expiresAt <= now) cache.delete(k);
+      if (cache.size < maxEntries) break;
+    }
+    while (cache.size >= maxEntries) {
+      const oldest = cache.keys().next().value;
+      if (oldest === undefined) break;
+      cache.delete(oldest);
+    }
+  }
+  cache.set(key, { expiresAt: Date.now() + ttlMs, value });
+}
+
+export function scheduleHoverPrefetch(
+  key: string,
+  task: () => void,
+  delayMs = 150
+): void {
+  if (typeof window === 'undefined') return;
+  const existing = pendingHoverPrefetchTimers.get(key);
+  if (existing !== undefined) {
+    window.clearTimeout(existing);
+  }
+  const timer = window.setTimeout(() => {
+    pendingHoverPrefetchTimers.delete(key);
+    task();
+  }, delayMs);
+  pendingHoverPrefetchTimers.set(key, timer);
+}
+
+export function cancelHoverPrefetch(key: string): void {
+  if (typeof window === 'undefined') return;
+  const existing = pendingHoverPrefetchTimers.get(key);
+  if (existing !== undefined) {
+    window.clearTimeout(existing);
+    pendingHoverPrefetchTimers.delete(key);
+  }
+}
 
 function buildCatalogSliceKey(params: CatalogSliceParams): string {
   return [
@@ -908,25 +985,20 @@ function buildCatalogSliceKey(params: CatalogSliceParams): string {
 }
 
 export function getCachedCatalogSlice(params: CatalogSliceParams): CatalogSlicePayload | null {
-  const key = buildCatalogSliceKey(params);
-  const entry = catalogSliceCache.get(key);
-  if (!entry) return null;
-  if (entry.expiresAt <= Date.now()) {
-    catalogSliceCache.delete(key);
-    return null;
-  }
-  return entry.payload;
+  return getBoundedClientCache(catalogSliceCache, buildCatalogSliceKey(params));
 }
 
 export function setCachedCatalogSlice(
   params: CatalogSliceParams,
   payload: CatalogSlicePayload
 ): void {
-  const key = buildCatalogSliceKey(params);
-  catalogSliceCache.set(key, {
-    expiresAt: Date.now() + CATALOG_CACHE_TTL_MS,
+  setBoundedClientCache(
+    catalogSliceCache,
+    buildCatalogSliceKey(params),
     payload,
-  });
+    CATALOG_CACHE_TTL_MS,
+    CATALOG_CACHE_MAX_ENTRIES
+  );
 }
 
 export async function fetchCatalogSliceCached(
@@ -984,22 +1056,34 @@ export function prefetchCatalogSlice(params: CatalogSliceParams): void {
 }
 
 export function getCachedMovieDetail(movieId: string): Movie | null {
-  return movieDetailCache.get(movieId) ?? null;
+  return getBoundedClientCache(movieDetailCache, movieId);
 }
 
 export function setCachedMovieDetail(movie: Movie): void {
-  movieDetailCache.set(movie.id, movie);
+  setBoundedClientCache(
+    movieDetailCache,
+    movie.id,
+    movie,
+    DETAIL_CACHE_TTL_MS,
+    MOVIE_DETAIL_CACHE_MAX_ENTRIES
+  );
   if (movie.initialSeason) {
-    tvSeasonCache.set(`${movie.id}:${movie.initialSeason.seasonNumber}`, movie.initialSeason);
+    setCachedTvSeason(movie.id, movie.initialSeason);
   }
 }
 
 export function getCachedTvSeason(seriesId: string, seasonNumber: number): TvSeason | null {
-  return tvSeasonCache.get(`${seriesId}:${seasonNumber}`) ?? null;
+  return getBoundedClientCache(tvSeasonCache, `${seriesId}:${seasonNumber}`);
 }
 
 export function setCachedTvSeason(seriesId: string, season: TvSeason): void {
-  tvSeasonCache.set(`${seriesId}:${season.seasonNumber}`, season);
+  setBoundedClientCache(
+    tvSeasonCache,
+    `${seriesId}:${season.seasonNumber}`,
+    season,
+    DETAIL_CACHE_TTL_MS,
+    TV_SEASON_CACHE_MAX_ENTRIES
+  );
 }
 
 export async function fetchMovieDetailCached(
@@ -1051,7 +1135,7 @@ export async function fetchTvSeasonCached(
   operationName = 'GetTvSeason'
 ): Promise<{ season: TvSeason | null; trace?: GraphQLTrace }> {
   const key = `${seriesId}:${seasonNumber}`;
-  const cached = tvSeasonCache.get(key);
+  const cached = getCachedTvSeason(seriesId, seasonNumber);
   if (cached) {
     return { season: cached };
   }
@@ -1083,7 +1167,7 @@ export async function fetchTvSeasonCached(
 
 export function prefetchTvSeason(seriesId: string, seasonNumber: number): void {
   const key = `${seriesId}:${seasonNumber}`;
-  if (tvSeasonCache.has(key) || inflightTvSeasonRequests.has(key)) {
+  if (getCachedTvSeason(seriesId, seasonNumber) || inflightTvSeasonRequests.has(key)) {
     return;
   }
   void fetchTvSeasonCached(seriesId, seasonNumber, 'GetTvSeason').catch(() => {
@@ -1092,14 +1176,14 @@ export function prefetchTvSeason(seriesId: string, seasonNumber: number): void {
 }
 
 export function getCachedMovieCollection(collectionId: number): MovieCollection | null {
-  return movieCollectionCache.get(collectionId) ?? null;
+  return getBoundedClientCache(movieCollectionCache, collectionId);
 }
 
 export async function fetchMovieCollectionCached(
   collectionId: number,
   operationName = 'GetMovieCollection'
 ): Promise<{ collection: MovieCollection | null; trace?: GraphQLTrace }> {
-  const cached = movieCollectionCache.get(collectionId);
+  const cached = getCachedMovieCollection(collectionId);
   if (cached) {
     return { collection: cached };
   }
@@ -1115,7 +1199,13 @@ export async function fetchMovieCollectionCached(
         movieCollection: MovieCollection | null;
       }>(CLIENT_MOVIE_COLLECTION_QUERY, { id: collectionId }, operationName);
       if (data.movieCollection) {
-        movieCollectionCache.set(collectionId, data.movieCollection);
+        setBoundedClientCache(
+          movieCollectionCache,
+          collectionId,
+          data.movieCollection,
+          DETAIL_CACHE_TTL_MS,
+          MOVIE_COLLECTION_CACHE_MAX_ENTRIES
+        );
       }
       return { collection: data.movieCollection, trace };
     } finally {
@@ -1131,7 +1221,7 @@ export function prefetchMovieCollection(collectionId: number): void {
   if (
     !Number.isFinite(collectionId) ||
     collectionId <= 0 ||
-    movieCollectionCache.has(collectionId) ||
+    getCachedMovieCollection(collectionId) ||
     inflightMovieCollectionRequests.has(collectionId)
   ) {
     return;

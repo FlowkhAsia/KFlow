@@ -41,11 +41,147 @@ function getTmdbAuth(): { header?: string; queryParam?: string } | null {
 }
 
 const TMDB_CACHE_TTL_MS = 15 * 60 * 1000;
-const TMDB_CACHE_MAX_ENTRIES = 250;
-const tmdbResponseCache = new Map<string, { expiresAt: number; data: unknown }>();
-const inflightTmdbRequests = new Map<string, Promise<unknown>>();
-const homePageCache = new Map<string, { expiresAt: number; payload: StreamingPagePayload }>();
-const catalogQueryCache = new Map<string, { expiresAt: number; payload: StreamingPagePayload }>();
+const TMDB_STALE_TTL_MS = 60 * 60 * 1000;
+const TMDB_CACHE_MAX_ENTRIES = 400;
+const HOME_CACHE_MAX_ENTRIES = 32;
+const CATALOG_CACHE_MAX_ENTRIES = 200;
+const TMDB_BUCKET_CAPACITY = 20;
+const TMDB_REFILL_PER_MS = 20 / 1000;
+
+interface TmdbCacheEntry {
+  expiresAt: number;
+  staleUntil: number;
+  data: unknown;
+}
+
+interface TmdbGlobalState {
+  tmdbResponseCache: Map<string, TmdbCacheEntry>;
+  inflightTmdbRequests: Map<string, Promise<unknown>>;
+  homePageCache: Map<string, { expiresAt: number; payload: StreamingPagePayload }>;
+  catalogQueryCache: Map<string, { expiresAt: number; payload: StreamingPagePayload }>;
+  tokens: number;
+  lastRefillAt: number;
+  cooldownUntil: number;
+  limiterChain: Promise<void>;
+}
+
+const globalForTmdb = globalThis as typeof globalThis & {
+  __kflowTmdbState?: TmdbGlobalState;
+};
+
+const tmdbState: TmdbGlobalState =
+  globalForTmdb.__kflowTmdbState ??
+  (globalForTmdb.__kflowTmdbState = {
+    tmdbResponseCache: new Map<string, TmdbCacheEntry>(),
+    inflightTmdbRequests: new Map<string, Promise<unknown>>(),
+    homePageCache: new Map<string, { expiresAt: number; payload: StreamingPagePayload }>(),
+    catalogQueryCache: new Map<string, { expiresAt: number; payload: StreamingPagePayload }>(),
+    tokens: TMDB_BUCKET_CAPACITY,
+    lastRefillAt: Date.now(),
+    cooldownUntil: 0,
+    limiterChain: Promise.resolve(),
+  });
+
+const {
+  tmdbResponseCache,
+  inflightTmdbRequests,
+  homePageCache,
+  catalogQueryCache,
+} = tmdbState;
+
+function setBoundedCache<V extends { expiresAt: number; staleUntil?: number }>(
+  cache: Map<string, V>,
+  key: string,
+  value: V,
+  maxEntries: number
+): void {
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= maxEntries) {
+    const now = Date.now();
+    for (const [k, entry] of cache.entries()) {
+      const deadline = entry.staleUntil ?? entry.expiresAt;
+      if (deadline <= now) {
+        cache.delete(k);
+      }
+      if (cache.size < maxEntries) break;
+    }
+    while (cache.size >= maxEntries) {
+      const oldestKey = cache.keys().next().value;
+      if (!oldestKey) break;
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, value);
+}
+
+function getFreshCachedEntry<V extends { expiresAt: number }>(
+  cache: Map<string, V>,
+  key: string
+): V | null {
+  const entry = cache.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    return null;
+  }
+  cache.delete(key);
+  cache.set(key, entry);
+  return entry;
+}
+
+async function acquireTmdbRateSlot(maxWaitMs = 3500): Promise<boolean> {
+  const deadline = Date.now() + maxWaitMs;
+  const turn = tmdbState.limiterChain.then(async () => {
+    while (true) {
+      const now = Date.now();
+      if (now < tmdbState.cooldownUntil) {
+        const waitForCooldown = tmdbState.cooldownUntil - now;
+        if (now + waitForCooldown > deadline) {
+          return false;
+        }
+        await new Promise((resolve) => setTimeout(resolve, Math.min(waitForCooldown, 500)));
+        continue;
+      }
+
+      const elapsed = Math.max(0, now - tmdbState.lastRefillAt);
+      if (elapsed > 0) {
+        tmdbState.tokens = Math.min(
+          TMDB_BUCKET_CAPACITY,
+          tmdbState.tokens + elapsed * TMDB_REFILL_PER_MS
+        );
+        tmdbState.lastRefillAt = now;
+      }
+
+      if (tmdbState.tokens >= 1) {
+        tmdbState.tokens -= 1;
+        return true;
+      }
+
+      const neededMs = Math.ceil((1 - tmdbState.tokens) / TMDB_REFILL_PER_MS);
+      if (now + neededMs > deadline) {
+        return false;
+      }
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.max(10, Math.min(neededMs, 250)))
+      );
+    }
+  });
+
+  tmdbState.limiterChain = turn.then(
+    () => undefined,
+    () => undefined
+  );
+  return turn;
+}
+
+function parseRetryAfterMs(headerValue: string | null): number {
+  if (!headerValue) return 2000;
+  const seconds = Number(headerValue);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(10000, Math.max(1000, Math.ceil(seconds * 1000)));
+  }
+  return 2000;
+}
 
 interface SubrequestBudget {
   used: number;
@@ -93,8 +229,13 @@ async function tmdbFetch<T>(
   const now = Date.now();
   const cached = tmdbResponseCache.get(cacheKey);
   if (cached && cached.expiresAt > now) {
+    tmdbResponseCache.delete(cacheKey);
+    tmdbResponseCache.set(cacheKey, cached);
     return cached.data as T;
   }
+
+  const staleData =
+    cached && cached.staleUntil > now ? (cached.data as T) : null;
 
   const inflight = inflightTmdbRequests.get(cacheKey);
   if (inflight) {
@@ -103,7 +244,7 @@ async function tmdbFetch<T>(
 
   if (budget) {
     if (budget.used >= budget.limit) {
-      return null;
+      return staleData;
     }
     budget.used += 1;
   }
@@ -114,27 +255,52 @@ async function tmdbFetch<T>(
 
   const requestPromise = (async () => {
     try {
-      const res = await fetch(url.toString(), {
-        headers: {
-          Accept: 'application/json',
-          ...(auth.header ? { Authorization: auth.header } : {}),
-        },
-        signal: AbortSignal.timeout(6000),
-        cache: 'no-store',
-      });
-      if (!res.ok) return null;
-      const json = (await res.json()) as T;
-      if (tmdbResponseCache.size >= TMDB_CACHE_MAX_ENTRIES) {
-        const oldestKey = tmdbResponseCache.keys().next().value;
-        if (oldestKey) tmdbResponseCache.delete(oldestKey);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const permitted = await acquireTmdbRateSlot(3500);
+        if (!permitted) {
+          return staleData;
+        }
+
+        const res = await fetch(url.toString(), {
+          headers: {
+            Accept: 'application/json',
+            ...(auth.header ? { Authorization: auth.header } : {}),
+          },
+          signal: AbortSignal.timeout(6000),
+          cache: 'no-store',
+        });
+
+        if (res.status === 429) {
+          const retryMs = parseRetryAfterMs(res.headers.get('retry-after'));
+          tmdbState.cooldownUntil = Math.max(
+            tmdbState.cooldownUntil,
+            Date.now() + retryMs
+          );
+          tmdbState.tokens = 0;
+          if (attempt === 0 && retryMs <= 2500) {
+            continue;
+          }
+          return staleData;
+        }
+
+        if (!res.ok) return staleData;
+        const json = (await res.json()) as T;
+        const resolvedAt = Date.now();
+        setBoundedCache(
+          tmdbResponseCache,
+          cacheKey,
+          {
+            expiresAt: resolvedAt + TMDB_CACHE_TTL_MS,
+            staleUntil: resolvedAt + TMDB_STALE_TTL_MS,
+            data: json,
+          },
+          TMDB_CACHE_MAX_ENTRIES
+        );
+        return json;
       }
-      tmdbResponseCache.set(cacheKey, {
-        expiresAt: Date.now() + TMDB_CACHE_TTL_MS,
-        data: json,
-      });
-      return json;
+      return staleData;
     } catch {
-      return null;
+      return staleData;
     } finally {
       inflightTmdbRequests.delete(cacheKey);
     }
@@ -1342,8 +1508,8 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
   const auth = getTmdbAuth();
   const homeCacheKey = isHomeShowcase ? `${region}:${sortBy}` : '';
   if (auth && homeCacheKey) {
-    const cachedHome = homePageCache.get(homeCacheKey);
-    if (cachedHome && cachedHome.expiresAt > Date.now()) {
+    const cachedHome = getFreshCachedEntry(homePageCache, homeCacheKey);
+    if (cachedHome) {
       return {
         ...cachedHome.payload,
         resolvedInMs: Number((performance.now() - start).toFixed(2)),
@@ -1355,8 +1521,8 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
     ? `${region}|${mediaTypeFilter}|${genreFilter}|${providerFilter}|${studioFilter}|${networkFilter}|${searchQuery}|${sortBy}|${page}`
     : '';
   if (auth && catalogCacheKey) {
-    const cachedCatalog = catalogQueryCache.get(catalogCacheKey);
-    if (cachedCatalog && cachedCatalog.expiresAt > Date.now()) {
+    const cachedCatalog = getFreshCachedEntry(catalogQueryCache, catalogCacheKey);
+    if (cachedCatalog) {
       return {
         ...cachedCatalog.payload,
         resolvedInMs: Number((performance.now() - start).toFixed(2)),
@@ -1517,10 +1683,15 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
           };
 
           if (homeCacheKey) {
-            homePageCache.set(homeCacheKey, {
-              expiresAt: Date.now() + TMDB_CACHE_TTL_MS,
-              payload: livePayload,
-            });
+            setBoundedCache(
+              homePageCache,
+              homeCacheKey,
+              {
+                expiresAt: Date.now() + TMDB_CACHE_TTL_MS,
+                payload: livePayload,
+              },
+              HOME_CACHE_MAX_ENTRIES
+            );
           }
 
           return livePayload;
@@ -1800,14 +1971,15 @@ export async function resolveStreamingPage(args: CatalogQueryArgs): Promise<Stre
         };
 
         if (catalogCacheKey) {
-          if (catalogQueryCache.size >= 150) {
-            const oldestKey = catalogQueryCache.keys().next().value;
-            if (oldestKey) catalogQueryCache.delete(oldestKey);
-          }
-          catalogQueryCache.set(catalogCacheKey, {
-            expiresAt: Date.now() + TMDB_CACHE_TTL_MS,
-            payload: filteredPayload,
-          });
+          setBoundedCache(
+            catalogQueryCache,
+            catalogCacheKey,
+            {
+              expiresAt: Date.now() + TMDB_CACHE_TTL_MS,
+              payload: filteredPayload,
+            },
+            CATALOG_CACHE_MAX_ENTRIES
+          );
         }
 
         return filteredPayload;

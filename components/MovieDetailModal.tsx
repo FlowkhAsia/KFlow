@@ -17,6 +17,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  cancelHoverPrefetch,
   fetchMovieCollectionCached,
   fetchMovieDetailCached,
   fetchTvSeasonCached,
@@ -26,6 +27,7 @@ import {
   prefetchMovieCollection,
   prefetchMovieDetail,
   prefetchTvSeason,
+  scheduleHoverPrefetch,
   setCachedMovieDetail,
   setCachedTvSeason,
 } from '@/lib/graphql-client';
@@ -505,8 +507,18 @@ function CollectionModalDialog({
                   return (
                     <div
                       key={part.id}
-                      onMouseEnter={() => prefetchMovieDetail(part.id)}
-                      onFocus={() => prefetchMovieDetail(part.id)}
+                      onMouseEnter={() =>
+                        scheduleHoverPrefetch(`detail-${part.id}`, () =>
+                          prefetchMovieDetail(part.id)
+                        )
+                      }
+                      onMouseLeave={() => cancelHoverPrefetch(`detail-${part.id}`)}
+                      onFocus={() =>
+                        scheduleHoverPrefetch(`detail-${part.id}`, () =>
+                          prefetchMovieDetail(part.id)
+                        )
+                      }
+                      onBlur={() => cancelHoverPrefetch(`detail-${part.id}`)}
                       onTouchStart={() => prefetchMovieDetail(part.id)}
                       className="w-[42%] shrink-0 snap-start sm:w-[calc((100%-40px)/4)] md:w-[calc((100%-60px)/5)]"
                     >
@@ -761,12 +773,6 @@ function MovieDetailBody({
       cancelled = true;
     };
   }, [initialMovie.id, onTrace]);
-
-  useEffect(() => {
-    if (movie.collectionId) {
-      prefetchMovieCollection(movie.collectionId);
-    }
-  }, [movie.collectionId]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1198,10 +1204,30 @@ function MovieDetailBody({
                   <button
                     type="button"
                     onMouseEnter={() => {
-                      if (movie.collectionId) prefetchMovieCollection(movie.collectionId);
+                      const cid = movie.collectionId;
+                      if (cid) {
+                        scheduleHoverPrefetch(`collection-${cid}`, () =>
+                          prefetchMovieCollection(cid)
+                        );
+                      }
+                    }}
+                    onMouseLeave={() => {
+                      if (movie.collectionId) {
+                        cancelHoverPrefetch(`collection-${movie.collectionId}`);
+                      }
                     }}
                     onFocus={() => {
-                      if (movie.collectionId) prefetchMovieCollection(movie.collectionId);
+                      const cid = movie.collectionId;
+                      if (cid) {
+                        scheduleHoverPrefetch(`collection-${cid}`, () =>
+                          prefetchMovieCollection(cid)
+                        );
+                      }
+                    }}
+                    onBlur={() => {
+                      if (movie.collectionId) {
+                        cancelHoverPrefetch(`collection-${movie.collectionId}`);
+                      }
                     }}
                     onTouchStart={() => {
                       if (movie.collectionId) prefetchMovieCollection(movie.collectionId);
@@ -1237,8 +1263,18 @@ function MovieDetailBody({
                       <button
                         key={company.id}
                         type="button"
-                        onMouseEnter={() => onPrefetchProductionCompany?.(company)}
-                        onFocus={() => onPrefetchProductionCompany?.(company)}
+                        onMouseEnter={() =>
+                          scheduleHoverPrefetch(`company-${company.id}`, () =>
+                            onPrefetchProductionCompany?.(company)
+                          )
+                        }
+                        onMouseLeave={() => cancelHoverPrefetch(`company-${company.id}`)}
+                        onFocus={() =>
+                          scheduleHoverPrefetch(`company-${company.id}`, () =>
+                            onPrefetchProductionCompany?.(company)
+                          )
+                        }
+                        onBlur={() => cancelHoverPrefetch(`company-${company.id}`)}
                         onTouchStart={() => onPrefetchProductionCompany?.(company)}
                         onClick={() => onSelectProductionCompany?.(company)}
                         aria-label={`Browse ${company.name} titles`}
@@ -1290,18 +1326,31 @@ function MovieDetailBody({
                     <button
                       type="button"
                       onMouseEnter={() => {
-                        for (const s of seasons) {
-                          if (!seasonCache[s.seasonNumber]) {
-                            prefetchTvSeason(movie.id, s.seasonNumber);
-                          }
+                        const currentIdx = seasons.findIndex(
+                          (s) => s.seasonNumber === selectedSeasonNumber
+                        );
+                        const nextSeason =
+                          seasons[currentIdx + 1] ?? seasons[0];
+                        if (nextSeason && !seasonCache[nextSeason.seasonNumber]) {
+                          scheduleHoverPrefetch(
+                            `season-${movie.id}-${nextSeason.seasonNumber}`,
+                            () => prefetchTvSeason(movie.id, nextSeason.seasonNumber)
+                          );
+                        }
+                      }}
+                      onMouseLeave={() => {
+                        const currentIdx = seasons.findIndex(
+                          (s) => s.seasonNumber === selectedSeasonNumber
+                        );
+                        const nextSeason =
+                          seasons[currentIdx + 1] ?? seasons[0];
+                        if (nextSeason) {
+                          cancelHoverPrefetch(
+                            `season-${movie.id}-${nextSeason.seasonNumber}`
+                          );
                         }
                       }}
                       onClick={() => {
-                        for (const s of seasons) {
-                          if (!seasonCache[s.seasonNumber]) {
-                            prefetchTvSeason(movie.id, s.seasonNumber);
-                          }
-                        }
                         setIsSeasonMenuOpen((prev) => !prev);
                       }}
                       aria-expanded={isSeasonMenuOpen}
@@ -1332,6 +1381,19 @@ function MovieDetailBody({
                               type="button"
                               role="option"
                               aria-selected={isSelected}
+                              onMouseEnter={() => {
+                                if (!seasonCache[season.seasonNumber]) {
+                                  scheduleHoverPrefetch(
+                                    `season-${movie.id}-${season.seasonNumber}`,
+                                    () => prefetchTvSeason(movie.id, season.seasonNumber)
+                                  );
+                                }
+                              }}
+                              onMouseLeave={() =>
+                                cancelHoverPrefetch(
+                                  `season-${movie.id}-${season.seasonNumber}`
+                                )
+                              }
                               onClick={() => void handleSelectSeason(season.seasonNumber)}
                               className={`flex w-full items-start justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm transition-colors ${
                                 isSelected
@@ -1727,8 +1789,18 @@ function MovieDetailBody({
               <button
                 key={sim.id}
                 type="button"
-                onMouseEnter={() => prefetchMovieDetail(sim.id)}
-                onFocus={() => prefetchMovieDetail(sim.id)}
+                onMouseEnter={() =>
+                  scheduleHoverPrefetch(`detail-${sim.id}`, () =>
+                    prefetchMovieDetail(sim.id)
+                  )
+                }
+                onMouseLeave={() => cancelHoverPrefetch(`detail-${sim.id}`)}
+                onFocus={() =>
+                  scheduleHoverPrefetch(`detail-${sim.id}`, () =>
+                    prefetchMovieDetail(sim.id)
+                  )
+                }
+                onBlur={() => cancelHoverPrefetch(`detail-${sim.id}`)}
                 onTouchStart={() => prefetchMovieDetail(sim.id)}
                 onClick={() => onSelectMovieById(sim.id, similarToSeedMovie(sim))}
                 aria-label={sim.title}

@@ -3,6 +3,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
+import { cancelHoverPrefetch, scheduleHoverPrefetch } from '@/lib/graphql-client';
 import type { Network, Studio } from '@/lib/types';
 
 type BrandShowcaseItem = Studio | Network;
@@ -132,7 +133,18 @@ export default function StudioRow({
               <button
                 key={studio.id}
                 type="button"
-                onMouseEnter={() => onPrefetchStudio?.(studio)}
+                onMouseEnter={() =>
+                  scheduleHoverPrefetch(`brand-${studio.slug}`, () =>
+                    onPrefetchStudio?.(studio)
+                  )
+                }
+                onMouseLeave={() => cancelHoverPrefetch(`brand-${studio.slug}`)}
+                onFocus={() =>
+                  scheduleHoverPrefetch(`brand-${studio.slug}`, () =>
+                    onPrefetchStudio?.(studio)
+                  )
+                }
+                onBlur={() => cancelHoverPrefetch(`brand-${studio.slug}`)}
                 onTouchStart={() => onPrefetchStudio?.(studio)}
                 onClick={() => onSelectStudio(studio)}
                 aria-label={`Explore ${studio.name}`}

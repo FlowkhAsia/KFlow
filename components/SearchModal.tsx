@@ -89,7 +89,7 @@ export default function SearchModal({
   }, []);
 
   useEffect(() => {
-    if (!trimmedQuery) {
+    if (!trimmedQuery || trimmedQuery.length < 2) {
       return;
     }
 
@@ -141,7 +141,7 @@ export default function SearchModal({
           setIsSearching(false);
         }
       }
-    }, 180);
+    }, 260);
 
     return () => {
       controller.abort();
@@ -210,7 +210,7 @@ export default function SearchModal({
   const handleQueryChange = (nextValue: string) => {
     setQueryText(nextValue);
     setHighlightedIndex(-1);
-    if (!nextValue.trim()) {
+    if (nextValue.trim().length < 2) {
       requestSeqRef.current += 1;
       setIsSearching(false);
     }
