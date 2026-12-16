@@ -50,7 +50,7 @@ interface SearchModalProps {
   onSelectMovie: (movie: Movie) => void;
   onPlayMovie: (movie: Movie) => void;
   onToggleWatchlist: (movieId: string) => void;
-  onTrace: (trace: GraphQLTrace) => void;
+  onTrace?: (trace: GraphQLTrace) => void;
 }
 
 export default function SearchModal({
@@ -113,7 +113,7 @@ export default function SearchModal({
           tab: requestedTab,
           items: data.search ?? [],
         });
-        onTrace(trace);
+        onTrace?.(trace);
       } catch (err) {
         if (
           controller.signal.aborted ||

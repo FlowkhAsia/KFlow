@@ -16,7 +16,6 @@ import {
 import { validateStreamingUrl } from '@/lib/streaming-url';
 import type {
   Episode,
-  GraphQLTrace,
   Movie,
   Network,
   ProductionCompany,
@@ -26,7 +25,6 @@ import type {
   VideoAsset,
 } from '@/lib/types';
 import CinemaPlayerModal from './CinemaPlayerModal';
-import GraphQLInspectorDrawer from './GraphQLInspectorDrawer';
 import HeroSpotlight from './HeroSpotlight';
 import MobileFloatingNav from './MobileFloatingNav';
 import MovieCard from './MovieCard';
@@ -267,8 +265,6 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
   } | null>(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isInspectorOpen, setIsInspectorOpen] = useState(false);
-  const [latestTrace, setLatestTrace] = useState<GraphQLTrace | null>(null);
   const [failedHeaderLogos, setFailedHeaderLogos] = useState<Record<string, boolean>>({});
 
   const handleToggleWatchlist = useCallback(
@@ -304,10 +300,6 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
     }
   }, []);
 
-  const handleRecordTrace = useCallback((trace: GraphQLTrace) => {
-    setLatestTrace(trace);
-  }, []);
-
   useEffect(() => {
     const onGlobalKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -320,8 +312,7 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
         !isSearchOpen &&
         !isSettingsOpen &&
         !selectedMovie &&
-        !playingTarget &&
-        !isInspectorOpen
+        !playingTarget
       ) {
         const activeTag = document.activeElement?.tagName.toLowerCase();
         if (activeTag !== 'input' && activeTag !== 'textarea' && activeTag !== 'select') {
@@ -332,7 +323,7 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
     };
     window.addEventListener('keydown', onGlobalKeyDown);
     return () => window.removeEventListener('keydown', onGlobalKeyDown);
-  }, [isSearchOpen, isSettingsOpen, selectedMovie, playingTarget, isInspectorOpen]);
+  }, [isSearchOpen, isSettingsOpen, selectedMovie, playingTarget]);
 
   const registerKnownMovies = useCallback((movies: Movie[]) => {
     if (movies.length === 0) return;
@@ -452,7 +443,7 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
 
       setIsUpdatingCatalog(true);
       try {
-        const { payload, trace } = await fetchCatalogSliceCached(
+        const { payload } = await fetchCatalogSliceCached(
           sliceParams,
           'GetStreamingCatalogFiltered'
         );
@@ -474,7 +465,6 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
         setCurrentPage(payload.page ?? 1);
         setHasMore(Boolean(payload.hasMore));
         registerKnownMovies(payload.movies);
-        if (trace) setLatestTrace(trace);
       } catch (err) {
         if (requestEpoch !== catalogRequestEpochRef.current) return;
         setCatalogError(
@@ -502,7 +492,7 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
       setLoadMoreError(null);
 
       try {
-        const { data, trace } = await runGraphQLRequest<{
+        const { data } = await runGraphQLRequest<{
           streamingPage: Pick<
             StreamingPagePayload,
             'movies' | 'page' | 'totalPages' | 'hasMore' | 'totalCount' | 'dataSource' | 'resolvedInMs'
@@ -544,7 +534,6 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
         if (enableAutoAfter) {
           setAutoLoadEnabled(true);
         }
-        setLatestTrace(trace);
       } catch (err) {
         if (requestEpoch !== catalogRequestEpochRef.current) return;
         setLoadMoreError(err instanceof Error ? err.message : 'Unable to load more titles.');
@@ -800,9 +789,8 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
         return;
       }
       try {
-        const { movie, trace } = await fetchMovieDetailCached(movieId, 'GetMovieDetail');
+        const { movie } = await fetchMovieDetailCached(movieId, 'GetMovieDetail');
         if (movie) {
-          if (trace) setLatestTrace(trace);
           pushCurrentToHistory();
           setSelectedMovie(movie);
         }
@@ -1174,7 +1162,6 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
                   playingTarget ||
                   isSearchOpen ||
                   isSettingsOpen ||
-                  isInspectorOpen ||
                   !preferences.autoplayHero
               )}
               onWatch={(movie) => setPlayingTarget({ movie })}
@@ -1614,24 +1601,11 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
       {/* Quiet Footer */}
       <footer className="bg-[#141414]">
         <div className="mx-auto flex max-w-[1800px] flex-col justify-between gap-2.5 px-4 pt-3 pb-24 text-xs text-[#8E8E93] sm:flex-row sm:items-center sm:px-7 md:px-10 md:pt-4 md:pb-8 lg:px-12 xl:px-14 2xl:px-16">
-          <div className="flex flex-wrap items-center gap-3.5">
-            <span className="font-display text-sm font-bold tracking-tight text-[#E50914]">
-              KFLOW
-            </span>
-            <span className="text-white/20" aria-hidden="true">
-              ·
-            </span>
-            <button
-              type="button"
-              onClick={() => setIsInspectorOpen(true)}
-              className="transition-colors hover:text-white"
-            >
-              GraphQL API Explorer
-            </button>
-          </div>
+          <span className="font-display text-sm font-bold tracking-tight text-[#E50914]">
+            KFLOW
+          </span>
           <p className="text-white/45">
-            TMDB metadata & global watch providers ·{' '}
-            {catalog.dataSource === 'TMDB_LIVE' ? 'Live TMDB Feed' : 'Curated Catalog'}
+            TMDB metadata & global watch providers
           </p>
         </div>
       </footer>
@@ -1685,7 +1659,6 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
           onSelectMovieById={handleSelectMovieById}
           onSelectProductionCompany={handleSelectProductionCompany}
           onPrefetchProductionCompany={handlePrefetchProductionCompany}
-          onTrace={handleRecordTrace}
         />
       )}
 
@@ -1720,7 +1693,6 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
           onSelectMovie={(m) => setSelectedMovie(m)}
           onPlayMovie={(m) => setPlayingTarget({ movie: m })}
           onToggleWatchlist={handleToggleWatchlist}
-          onTrace={handleRecordTrace}
         />
       )}
 
@@ -1730,23 +1702,14 @@ export default function StreamingWorkspace({ initialData }: StreamingWorkspacePr
           watchlistCount={watchlistIds.length}
           onUpdatePreferences={handleUpdatePreferences}
           onClearWatchlist={handleClearWatchlist}
-          onOpenExplorer={() => setIsInspectorOpen(true)}
           onClose={() => setIsSettingsOpen(false)}
-        />
-      )}
-
-      {isInspectorOpen && (
-        <GraphQLInspectorDrawer
-          latestTrace={latestTrace}
-          onClose={() => setIsInspectorOpen(false)}
         />
       )}
 
       {!selectedMovie &&
         !playingTarget &&
         !isSearchOpen &&
-        !isSettingsOpen &&
-        !isInspectorOpen && (
+        !isSettingsOpen && (
           <MobileFloatingNav
             activeSection={activeNav}
             onNavigate={handleNavigate}

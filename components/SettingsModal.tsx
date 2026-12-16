@@ -4,7 +4,6 @@ import {
   Bookmark,
   Captions,
   Check,
-  Code2,
   History,
   Link2,
   PlayCircle,
@@ -54,7 +53,6 @@ interface SettingsModalProps {
   watchlistCount: number;
   onUpdatePreferences: (next: UserPreferences) => void;
   onClearWatchlist: () => void;
-  onOpenExplorer: () => void;
   onClose: () => void;
 }
 
@@ -63,7 +61,6 @@ export default function SettingsModal({
   watchlistCount,
   onUpdatePreferences,
   onClearWatchlist,
-  onOpenExplorer,
   onClose,
 }: SettingsModalProps) {
   const [recentCount, setRecentCount] = useState<number>(() => readRecentSearchesCount());
@@ -488,31 +485,6 @@ export default function SettingsModal({
             </div>
           </section>
 
-          {/* Tools */}
-          <section className="space-y-3">
-            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-white/45">
-              Developer
-            </h3>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenExplorer();
-              }}
-              className="flex w-full items-center justify-between rounded-2xl bg-white/[0.05] px-4 py-3.5 text-left ring-1 ring-inset ring-white/10 transition-colors hover:bg-white/[0.1]"
-            >
-              <div className="flex items-center gap-3">
-                <Code2 className="h-4 w-4 shrink-0 text-white/70" aria-hidden="true" />
-                <div>
-                  <p className="text-sm font-medium text-white">GraphQL API Explorer</p>
-                  <p className="text-xs text-white/50">
-                    Inspect live TMDB & catalog GraphQL queries
-                  </p>
-                </div>
-              </div>
-              <span className="text-xs font-medium text-white/60">Open</span>
-            </button>
-          </section>
         </div>
       </motion.div>
     </div>

@@ -57,7 +57,7 @@ interface MovieDetailModalProps {
   onSelectMovieById: (movieId: string, seedMovie?: Movie) => void;
   onSelectProductionCompany?: (company: ProductionCompany) => void;
   onPrefetchProductionCompany?: (company: ProductionCompany) => void;
-  onTrace: (trace: GraphQLTrace) => void;
+  onTrace?: (trace: GraphQLTrace) => void;
 }
 
 function similarToSeedMovie(sim: MovieSummary): Movie {
@@ -747,7 +747,7 @@ function MovieDetailBody({
           } else if (fetchedMovie.seasons && fetchedMovie.seasons.length > 0) {
             setSelectedSeasonNumber(fetchedMovie.seasons[0].seasonNumber);
           }
-          if (trace) onTrace(trace);
+          if (trace) onTrace?.(trace);
         }
       } catch {
         // Keep initial movie details if offline
@@ -842,7 +842,7 @@ function MovieDetailBody({
       );
       if (collection) {
         setCollectionData(collection);
-        if (trace) onTrace(trace);
+        if (trace) onTrace?.(trace);
       }
     } catch {
       // Leave empty graceful fallback if offline
@@ -887,7 +887,7 @@ function MovieDetailBody({
           ...prev,
           [seasonNumber]: season,
         }));
-        if (trace) onTrace(trace);
+        if (trace) onTrace?.(trace);
       }
     } catch {
       // Keep current state on transient error
